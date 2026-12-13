@@ -560,6 +560,23 @@ proc genInstrLLVM(c: var LLVMCode; n: var Cursor; result: var LLValue) =
                  else: "memcmp"
       genMemIntrinsicCall(c, name, callArgs, retType, result)
 
+    elif op in {MinOp, MaxOp}:
+      let t = c.nextTemp()
+      let res = llReg(t, retType)
+      let signed = getType(c.m, firstArg).typeKind == IT
+      let iname = "llvm." & (if signed: "s" else: "u") &
+        (if op == MinOp: "min" else: "max") & ".i" & $retType.intBits
+      c.emit LLInstr(kind: llCall, result: res,
+        callCallee: llGlobalRef(iname, c.prim.ptrT),
+        callRetType: retType, callArgs: args)
+      result = res
+    elif op == AbsOp:
+      let t = c.nextTemp()
+      let res = llReg(t, retType)
+      c.emit LLInstr(kind: llCall, result: res,
+        callCallee: llGlobalRef("llvm.abs.i" & $retType.intBits, c.prim.ptrT),
+        callRetType: retType, callArgs: @[args[0], llIntTextC("0", c.prim.i1)])
+      result = res
     else:
       let builtin = cBuiltinFor(op, bits)
       if builtin.len == 0:

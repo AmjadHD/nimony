@@ -29,6 +29,13 @@ proc main =
   assert popcount64(0xFFFF_FFFF_FFFF_FFFF'u64) == 64'i32
   assert popcount64(0x8000_0000_0000_0001'u64) == 2'i32
 
+  assert min(-42'i64, 17'i64) == -42'i64
+  assert max(-42'i64, 17'i64) == 17'i64
+  assert min(200'u8, 100'u8) == 100'u8
+  assert max(-5'i32, -9'i32) == -5'i32
+  assert abs(-42'i64) == 42'i64
+  assert abs(17'i32) == 17'i32
+
   assert bswap64(0x0100000000000000'u64) == 1'u64
   assert bswap64(0x1122334455667788'u64) == 0x8877665544332211'u64
   assert bswap32(0x11223344'u32) == 0x44332211'u32

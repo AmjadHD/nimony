@@ -244,6 +244,11 @@ type
     func `<`(x, y: Self): bool
     func `-`(x: Self): Self
 
+func abs*(x: int8): int8 {.intrinsic: "Abs".}
+func abs*(x: int16): int16 {.intrinsic: "Abs".}
+func abs*(x: int32): int32 {.intrinsic: "Abs".}
+func abs*(x: int64): int64 {.intrinsic: "Abs".}
+
 func abs*[T: ComparableAndNegatable](x: T): T {.inline.} =
   ## Returns the absolute value of `x`. Signed arithmetic wraps, so
   ## `abs(low(T)) == low(T)`: the result is not `>= 0` for every `x`, and

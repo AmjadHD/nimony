@@ -115,19 +115,15 @@ template `>`*(x, y: untyped): untyped =
 type Orderable* = concept
   func `<=`(x, y: Self): bool
 
-func min*(x, y: int8): int8 {.inline,
-    ensures: result <= x and result <= y.} =
-  if x <= y: x else: y
-func min*(x, y: int16): int16 {.inline,
-    ensures: result <= x and result <= y.} =
-  if x <= y: x else: y
-func min*(x, y: int32): int32 {.inline,
-    ensures: result <= x and result <= y.} =
-  if x <= y: x else: y
-func min*(x, y: int64): int64 {.inline,
-    ensures: result <= x and result <= y.} =
-  ## The minimum value of two integers.
-  if x <= y: x else: y
+func min*(x, y: int8): int8 {.intrinsic: "Min",
+    ensures: result <= x and result <= y.}
+func min*(x, y: int16): int16 {.intrinsic: "Min",
+    ensures: result <= x and result <= y.}
+func min*(x, y: int32): int32 {.intrinsic: "Min",
+    ensures: result <= x and result <= y.}
+# The minimum value of two integers.
+func min*(x, y: int64): int64 {.intrinsic: "Min",
+    ensures: result <= x and result <= y.}
 func min*(x, y: float32): float32 {.inline.} =
   if x <= y or y != y: x else: y
 func min*(x, y: float): float {.inline.} =
@@ -137,19 +133,15 @@ func min*[T: Orderable](x, y: T): T {.inline.} =
   ## Generic minimum operator of 2 values based on `<=`.
   if x <= y: x else: y
 
-func max*(x, y: int8): int8 {.inline,
-    ensures: x <= result and y <= result.} =
-  if y <= x: x else: y
-func max*(x, y: int16): int16 {.inline,
-    ensures: x <= result and y <= result.} =
-  if y <= x: x else: y
-func max*(x, y: int32): int32 {.inline,
-    ensures: x <= result and y <= result.} =
-  if y <= x: x else: y
-func max*(x, y: int64): int64 {.inline,
-    ensures: x <= result and y <= result.} =
-  ## The maximum value of two integers.
-  if y <= x: x else: y
+func max*(x, y: int8): int8 {.intrinsic: "Max",
+    ensures: x <= result and y <= result.}
+func max*(x, y: int16): int16 {.intrinsic: "Max",
+    ensures: x <= result and y <= result.}
+func max*(x, y: int32): int32 {.intrinsic: "Max",
+    ensures: x <= result and y <= result.}
+# The maximum value of two integers.
+func max*(x, y: int64): int64 {.intrinsic: "Max",
+    ensures: x <= result and y <= result.}
 func max*(x, y: float32): float32 {.inline.} =
   if y <= x or y != y: x else: y
 func max*(x, y: float): float {.inline.} =

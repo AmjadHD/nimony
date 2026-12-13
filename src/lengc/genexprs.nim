@@ -194,6 +194,26 @@ proc genInstr(c: var GeneratedCode; n: var Cursor) =
         c.add "))"
       c.add ParRi
       while n.hasMore: skip n
+    elif op in {MinOp, MaxOp, AbsOp}:
+      # GNU statement expression: each operand evaluated once into a temp.
+      skip n                                # the callee symbol
+      c.add "({ __typeof__("
+      var a0 = n
+      genx c, a0
+      c.add ") nimMinMaxA = ("
+      genx c, n
+      if op == AbsOp:
+        c.add "); nimMinMaxA < 0 ? (__typeof__(nimMinMaxA))" &
+              "(0ull - (unsigned long long)nimMinMaxA) : nimMinMaxA; })"
+      else:
+        c.add "); __typeof__("
+        var a1 = n
+        genx c, a1
+        c.add ") nimMinMaxB = ("
+        genx c, n
+        c.add "); nimMinMaxA " & (if op == MinOp: "<" else: ">") &
+              " nimMinMaxB ? nimMinMaxA : nimMinMaxB; })"
+      while n.hasMore: skip n
     else:
      var builtin = ""
      if op == NoIntrinsicOp:
