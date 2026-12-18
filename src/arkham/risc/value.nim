@@ -4842,6 +4842,24 @@ proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
   g.dropWideRegs(scratch)
   dest = res
 
+proc selectIntInto(g: var CodeGen; tag: A64Inst; res: Location;
+                   src, bReg: Reg; bits: int) =
+  ## `tag` into `res`, read from `src`/`bReg`. Both sources are canonical
+  ## 64-bit values while `res` may be a narrow named local, whose type nifasm
+  ## checks strictly; an explicit cast to the local's own declared type states
+  ## the narrow view (the value IS canonical) without changing the machine code.
+  let nm = g.rb.boundName(res.r)
+  let narrowT = if bits < 64 and nm != NoSymId: g.symType.getOrDefault(nm) else: default(Cursor)
+  if cursorIsNil(narrowT):
+    g.ab.tree tag: (g.emReg res.r; g.emReg src; g.emReg bReg)
+  else:
+    g.ab.tree tag:
+      g.emReg res.r
+      var t1 = narrowT
+      g.ab.tree CastX: (g.genTypeBody(t1); g.emReg src)
+      var t2 = narrowT
+      g.ab.tree CastX: (g.genTypeBody(t2); g.emReg bReg)
+
 proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   ## FUSED a64 `(instr SYM X*)`: operand placement inline (pool → survivor,
   ## never a bridge — the atomics own x14/x15/x16); resolved operand Locations
@@ -5128,6 +5146,44 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     g.ab.tree RevA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
     if tgt.argBits == 16:
       g.binImm(LsrA64, res.r, 16)
+  of MinOp, MaxOp:
+    # (min a b): cmp a, b; csel<cc> res, a, b -- the conditions mirror
+    # `emitScalarCmp`'s signed/unsigned pairs.
+    let signed = not g.cmpOperandUnsigned(argCurs[0])
+    let a1 = g.plan.planned(cursorToPosition(g.buf[], argCurs[1]))
+    var bReg = NoReg
+    var bBridge = NoReg
+    case a1.kind
+    of InReg: bReg = a1.r
+    of Imm:
+      bBridge = g.takeBridge(avoid = src)
+      g.placeImm(bBridge, a1)
+      bReg = bBridge
+    else:
+      bBridge = g.takeBridge(avoid = src)
+      g.place(a1, bBridge)
+      bReg = bBridge
+    g.ab.tree CmpA64: (g.emReg src; g.emReg bReg)
+    let tag =
+      case tgt.op
+      of MinOp: (if signed: CselltA64 else: CselloA64)
+      else: (if signed: CselgtA64 else: CselhiA64)
+    g.selectIntInto(tag, res, src, bReg, tgt.argBits)
+    if bBridge != NoReg: g.dropBridge bBridge
+  of AbsOp:
+    # (abs x): cmp x, 0; neg br, x; csel<lt> res, br, x -- `neg` writes no flags
+    # on A64, so the compare survives it. An unsigned operand is its own abs.
+    let signed = not g.cmpOperandUnsigned(argCurs[0])
+    let br = g.takeBridge(avoid = src)
+    g.movReg(br, src)                  # `neg` is in-place: (neg D)
+    g.ab.tree NegA64: g.emReg br
+    if signed: g.ab.tree CmpA64: (g.emReg src; g.ab.intLit 0)
+    let tag = if signed: CselltA64 else: CselgeA64
+    g.selectIntInto(tag, res, br, src, tgt.argBits)
+    # `abs(low(T))` wraps, so the negated arm must come back to the canonical
+    # narrow form before anybody extends it again.
+    if signed: g.extendTo(res.r, tgt.argBits, signed)
+    g.dropBridge br
   of RorOp, Mul3Op, UmulhOp:
     # The two-source AArch64 rows: three-address, so the destination needs no
     # copy of `a` first. A rotate exists at 32 and 64 bits only; the `w` forms
