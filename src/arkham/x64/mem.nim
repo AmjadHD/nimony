@@ -757,7 +757,9 @@ proc emitIntrinsicOps*(g: var CodeGen; op: IntrinsicOp; argBits: int;
       raiseAssert "arkham x64n: `" & IntrinsicNames[op] &
                   "` needs its second operand in a register"
     if dst != src0: g.movReg(dst, src0)
-    g.ab.tree CmpX64: (g.emReg src0; g.emReg src1)
+    g.ab.tree CmpX64:
+      g.emReg src0
+      g.emReg src1
     let tag =
       case op
       of MinOp: (if unsigned: CmovaX64 else: CmovgX64)
@@ -769,7 +771,9 @@ proc emitIntrinsicOps*(g: var CodeGen; op: IntrinsicOp; argBits: int;
     if dst != src0: g.movReg(dst, src0)
     if not unsigned:
       g.ab.tree NegX64: g.emReg dst
-      g.ab.tree CmovsX64: (g.emReg dst; g.emReg src0)
+      g.ab.tree CmovsX64:
+        g.emReg dst
+        g.emReg src0
   of StackPointerOp:
     # The one register arkham otherwise never lets a value be read out of: `rsp`
     # is the frame, and `asmPinReg` rejects it as a home for exactly that reason.

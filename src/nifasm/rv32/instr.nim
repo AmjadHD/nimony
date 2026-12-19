@@ -967,6 +967,18 @@ proc genInstRv(n: var Cursor; ctx: var GenContext) =
       of FsubRv: rv.emitFsub(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
       of FmulRv: rv.emitFmul(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
       else:      rv.emitFdiv(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
+  of FminnmRv, FmaxnmRv:
+    # `(fminnm D S1 S2)` -- the minNum/maxNum select; D may repeat a source.
+    inc n
+    let dst = parseDestRv(n, ctx)
+    let s1 = parseOperandRv(n, ctx)
+    let s2 = parseOperandRv(n, ctx)
+    if not dst.isFloat or not s1.isFloat or not s2.isFloat:
+      error("RV32: a floating-point op needs float registers", n)
+    else:
+      case instTag
+      of FminnmRv: rv.emitFmin(ctx.buf.data, dst.freg, s1.freg, s2.freg, dst.fw)
+      else:        rv.emitFmax(ctx.buf.data, dst.freg, s1.freg, s2.freg, dst.fw)
   of ScvtfRv, UcvtfRv:
     inc n
     let dst = parseDestRv(n, ctx)

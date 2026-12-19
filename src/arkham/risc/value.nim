@@ -4816,7 +4816,8 @@ proc emitFloatMinMax(g: var CodeGen; c: Cursor; op: IntrinsicOp;
   if dest.kind != InFReg:
     dest = g.takeFTmp(if dest.typ.kind == AFloat: dest.typ else: g.exprSlot(c))
     if dest.kind == NamedStack:
-      g.produceIntoFMem(c, dest); return
+      g.produceIntoFMem(c, dest)
+      return
   let bits = if dest.typ.size == 4: 32 else: 64
   var a1 = arg                                   # `emitFValue` does not advance its cursor
   var fa = Location(kind: Undef, typ: dest.typ)   # seeded, so a literal builds its width
@@ -4827,8 +4828,15 @@ proc emitFloatMinMax(g: var CodeGen; c: Cursor; op: IntrinsicOp;
   g.emitFValue(a2, fb)
   assert fa.kind == InFReg and fb.kind == InFReg, "arkham a64n: float min/max operands"
   if dest.isTemp and not g.rb.isBoundFTmp(dest.f): g.bindFTmp(dest.f, bits)
-  let tag = if op == FminOp: FminnmA64 else: FmaxnmA64
-  g.ab.tree tag: (g.emFReg(dest.f, bits); g.emFReg(fa.f, bits); g.emFReg(fb.f, bits))
+  template emitSel(tag: untyped) =
+    g.ab.tree tag:
+      g.emFReg(dest.f, bits)
+      g.emFReg(fa.f, bits)
+      g.emFReg(fb.f, bits)
+  if g.md.arch == Rv32:
+    if op == FminOp: emitSel FminnmRv else: emitSel FmaxnmRv
+  else:
+    if op == FminOp: emitSel FminnmA64 else: emitSel FmaxnmA64
   g.freeVal(fb)
   g.freeVal(fa)
 
@@ -4877,14 +4885,21 @@ proc selectIntInto(g: var CodeGen; tag: A64Inst; res: Location;
   let nm = g.rb.boundName(res.r)
   let narrowT = if bits < 64 and nm != NoSymId: g.symType.getOrDefault(nm) else: default(Cursor)
   if cursorIsNil(narrowT):
-    g.ab.tree tag: (g.emReg res.r; g.emReg src; g.emReg bReg)
+    g.ab.tree tag:
+      g.emReg res.r
+      g.emReg src
+      g.emReg bReg
   else:
     g.ab.tree tag:
       g.emReg res.r
       var t1 = narrowT
-      g.ab.tree CastX: (g.genTypeBody(t1); g.emReg src)
+      g.ab.tree CastX:
+        g.genTypeBody(t1)
+        g.emReg src
       var t2 = narrowT
-      g.ab.tree CastX: (g.genTypeBody(t2); g.emReg bReg)
+      g.ab.tree CastX:
+        g.genTypeBody(t2)
+        g.emReg bReg
 
 proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   ## FUSED a64 `(instr SYM X*)`: operand placement inline (pool → survivor,
@@ -5192,7 +5207,9 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
       bBridge = g.takeBridge(avoid = src)
       g.place(a1, bBridge)
       bReg = bBridge
-    g.ab.tree CmpA64: (g.emReg src; g.emReg bReg)
+    g.ab.tree CmpA64:
+      g.emReg src
+      g.emReg bReg
     let tag =
       case tgt.op
       of MinOp: (if signed: CselltA64 else: CselloA64)
@@ -5216,12 +5233,24 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
       if Zbb in g.md.caps:
         g.movReg(br, src)
         g.ab.tree NegRv: g.emReg br
-        g.ab.tree MaxRv: (g.emReg res.r; g.emReg src; g.emReg br)
+        g.ab.tree MaxRv:
+          g.emReg res.r
+          g.emReg src
+          g.emReg br
       else:
         # The baseline RV32I form: mask = x asr 31; (x xor mask) - mask.
-        g.ab.tree Asr3Rv: (g.emReg br; g.emReg src; g.ab.intLit 31)
-        g.ab.tree Eor3Rv: (g.emReg res.r; g.emReg src; g.emReg br)
-        g.ab.tree Sub3Rv: (g.emReg res.r; g.emReg res.r; g.emReg br)
+        g.ab.tree Asr3Rv:
+          g.emReg br
+          g.emReg src
+          g.ab.intLit 31
+        g.ab.tree Eor3Rv:
+          g.emReg res.r
+          g.emReg src
+          g.emReg br
+        g.ab.tree Sub3Rv:
+          g.emReg res.r
+          g.emReg res.r
+          g.emReg br
       g.dropBridge br
       for d in ops:
         if d.kind == InReg and d.r != res.r: g.freeVal(d)
@@ -5230,7 +5259,10 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     let br = g.takeBridge(avoid = src)
     g.movReg(br, src)                  # `neg` is in-place: (neg D)
     g.ab.tree NegA64: g.emReg br
-    if signed: g.ab.tree CmpA64: (g.emReg src; g.ab.intLit 0)
+    if signed:
+      g.ab.tree CmpA64:
+        g.emReg src
+        g.ab.intLit 0
     let tag = if signed: CselltA64 else: CselgeA64
     g.selectIntInto(tag, res, br, src, tgt.argBits)
     # `abs(low(T))` wraps, so the negated arm must come back to the canonical
