@@ -4806,6 +4806,32 @@ proc emitFloatInstr(g: var CodeGen; c: Cursor; op: IntrinsicOp; dest: var Locati
     else: FsqrtA64
   g.ab.tree tag: (g.emFReg(dest.f, bits); g.emFReg(dest.f, bits))
 
+proc emitFloatMinMax(g: var CodeGen; c: Cursor; op: IntrinsicOp;
+                      dest: var Location) =
+  ## A float `(instr SYM x y)`: both operands into FP registers, one
+  ## FMINNM/FMAXNM (the NaN-ignoring min/max with -0 for mixed zeros).
+  var arg = c
+  inc arg                                        # past the tag
+  skip arg                                       # past the callee
+  if dest.kind != InFReg:
+    dest = g.takeFTmp(if dest.typ.kind == AFloat: dest.typ else: g.exprSlot(c))
+    if dest.kind == NamedStack:
+      g.produceIntoFMem(c, dest); return
+  let bits = if dest.typ.size == 4: 32 else: 64
+  var a1 = arg                                   # `emitFValue` does not advance its cursor
+  var fa = Location(kind: Undef, typ: dest.typ)   # seeded, so a literal builds its width
+  g.emitFValue(a1, fa)
+  skip a1                                        # past operand 1
+  var a2 = a1
+  var fb = Location(kind: Undef, typ: dest.typ)
+  g.emitFValue(a2, fb)
+  assert fa.kind == InFReg and fb.kind == InFReg, "arkham a64n: float min/max operands"
+  if dest.isTemp and not g.rb.isBoundFTmp(dest.f): g.bindFTmp(dest.f, bits)
+  let tag = if op == FminOp: FminnmA64 else: FmaxnmA64
+  g.ab.tree tag: (g.emFReg(dest.f, bits); g.emFReg(fa.f, bits); g.emFReg(fb.f, bits))
+  g.freeVal(fb)
+  g.freeVal(fa)
+
 proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
                       dest: var Location) =
   ## `Popcount` of a 64-bit operand on a 32-bit target. The value is two words
@@ -4892,6 +4918,9 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     return
   if tgt.op.isFloatUnary:
     g.emitFloatInstr(c, tgt.op, dest)
+    return
+  if tgt.op in {FminOp, FmaxOp}:
+    g.emitFloatMinMax(c, tgt.op, dest)
     return
   when declared(VecOps):                         # see the staging guard above
     if tgt.op in VecOps and SimdVector notin g.md.caps:

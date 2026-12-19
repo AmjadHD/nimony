@@ -1,0 +1,104 @@
+(.nif27)
+(.indexat 1)
+(stmts
+ (proc :exit.0
+  (params
+   (param :code.0 .
+    (i 32))).
+  (pragmas
+   (importc "exit"))
+  (stmts .))
+ (proc :fmin.0
+  (params
+   (param :a.0 .
+    (f 64))
+   (param :b.0 .
+    (f 64)))
+  (f 64)
+  (pragmas
+   (intrinsic "Fmin")).)
+ (proc :fmax.0
+  (params
+   (param :a.0 .
+    (f 64))
+   (param :b.0 .
+    (f 64)))
+  (f 64)
+  (pragmas
+   (intrinsic "Fmax")).)
+ (proc :main.0
+  (params)
+  (i 32)
+  (pragmas
+   (exportc "main"))
+  (stmts
+   (var :acc.0 .
+    (i 64)0)
+   (var :one.0 .
+    (f 64)1.0)
+   (var :three.0 .
+    (f 64)3.0)
+   (var :nzero.0 .
+    (f 64)-0.0)
+   (var :pzero.0 .
+    (f 64)0.0)
+   (var :z.0 .
+    (f 64)0.0)
+   (asgn z.0
+    (div
+     (f 64)0.0 0.0))
+   (var :r.0 .
+    (f 64)0.0)
+   (asgn r.0
+    (instr fmin.0 one.0 three.0))
+   (asgn acc.0
+    (add
+     (i 64)acc.0
+     (conv
+      (i 64)r.0)))
+   (asgn r.0
+    (instr fmin.0 three.0 one.0))
+   (asgn acc.0
+    (add
+     (i 64)acc.0
+     (conv
+      (i 64)r.0)))
+   (asgn r.0
+    (instr fmin.0 z.0 three.0))
+   (asgn acc.0
+    (add
+     (i 64)acc.0
+     (conv
+      (i 64)r.0)))
+   (asgn r.0
+    (instr fmin.0 three.0 z.0))
+   (asgn acc.0
+    (add
+     (i 64)acc.0
+     (conv
+      (i 64)r.0)))
+   (asgn r.0
+    (instr fmin.0 nzero.0 pzero.0))
+   (if
+    (elif
+     (lt
+      (div
+       (f 64)one.0 r.0)
+      pzero.0)
+     (stmts
+      (asgn acc.0
+       (add
+        (i 64)acc.0
+        100))))
+    (else
+     (stmts)))
+   (asgn r.0
+    (instr fmax.0 z.0 three.0))
+   (asgn acc.0
+    (add
+     (i 64)acc.0
+     (conv
+      (i 64)r.0)))
+   (call exit.0
+    (conv
+     (i 32)acc.0)))))(.index)

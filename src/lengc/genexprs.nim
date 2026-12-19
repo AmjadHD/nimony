@@ -194,6 +194,15 @@ proc genInstr(c: var GeneratedCode; n: var Cursor) =
         c.add "))"
       c.add ParRi
       while n.hasMore: skip n
+    elif op in {FminOp, FmaxOp}:
+      # C99 fmin/fmax: the 2008 minNum (a NaN loses to the other operand).
+      skip n                                # the callee symbol
+      c.add (if op == FminOp: "fmin(" else: "fmax(")
+      genx c, n
+      c.add ", "
+      genx c, n
+      c.add ")"
+      while n.hasMore: skip n
     elif op in {MinOp, MaxOp, AbsOp}:
       # GNU statement expression: each operand evaluated once into a temp.
       skip n                                # the callee symbol

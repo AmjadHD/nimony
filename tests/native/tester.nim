@@ -185,6 +185,8 @@ const arkhamX64Unsupported: seq[string] = @[
   # fixture is exactly what should run). Two lists, one rule — an `.assembler`
   # body belongs to the target it names.
   "assembler_a64",
+  # `Fmin`/`Fmax` have an A64 lowering only (see the intrinsic table).
+  "a64_fminnm",
 ]
 
 const arkhamDarwinUnsupported: seq[string] =
@@ -2830,7 +2832,7 @@ const cortexMUnsupported: seq[string] = @[
   # precision and has no `.f64` instruction at all. `float32` works (M5) — see
   # `tests/native/arkham_m/fp32_*` — and a double is refused rather than lowered through
   # a softfloat library nobody asked for.
-  "a64_vec_instr", "addrfloat", "float_array_index", "float_global_field",
+  "a64_fminnm", "a64_vec_instr", "addrfloat", "float_array_index", "float_global_field",
   "float_global_read", "float_neg_zero", "float_special_values", "fp3264", "fparg_spill",
   "fparith", "fparith2", "fparray", "fpasgn", "fpasgn2", "fpcall", "fpcmp", "fmadd",
   "fpdeep", "fpderef", "fpfield", "fpfunc", "fpparamspill", "fpspill",
