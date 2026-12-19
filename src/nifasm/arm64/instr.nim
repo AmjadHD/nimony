@@ -1677,6 +1677,18 @@ proc genInstA64(n: var Cursor; ctx: var GenContext) =
     of FmulA64: arm64.emitFmul(ctx.buf.data, rd, rd, rs, single)
     else:       arm64.emitFdiv(ctx.buf.data, rd, rd, rs, single)
 
+  of FminnmA64, FmaxnmA64:
+    # (fminnm D S1 S2): D = minNum(S1, S2) -- the NaN-ignoring minimum that
+    # also returns -0 for mixed zeros, exactly the hardware FMINNM.
+    inc n
+    let single = isA64FpSingle(n, ctx)
+    let rd = parseFloatOperandA64(n, ctx)
+    let s1 = parseFloatOperandA64(n, ctx)
+    let s2 = parseFloatOperandA64(n, ctx)
+    case instTag
+    of FminnmA64: arm64.emitFminnm(ctx.buf.data, rd, s1, s2, single)
+    else:         arm64.emitFmaxnm(ctx.buf.data, rd, s1, s2, single)
+
   of FnegA64:
     inc n
     let single = isA64FpSingle(n, ctx)

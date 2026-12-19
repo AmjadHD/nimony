@@ -582,6 +582,8 @@ and not as a table because `gen_instructions` reads *every* line beginning with
 | `(fsub D S)`        | A64Inst, MInst, RvInst | fp subtract (D = D - S) |
 | `(fmul D S)`        | A64Inst, MInst, RvInst | fp multiply (D = D * S) |
 | `(fdiv D S)`        | A64Inst, MInst, RvInst | fp divide (D = D / S) |
+| `(fminnm D S1 S2)`   | A64Inst                  | fp minimum number: D = the smaller of S1/S2, ignoring a NaN operand (and `-0` for mixed zeros) |
+| `(fmaxnm D S1 S2)`   | A64Inst                  | fp maximum number, the `fminnm` twin |
 | `(fneg D)`          | A64Inst, MInst, RvInst | fp negate (D = -D) |
 | `(fsqrt D S)`       | A64Inst                 | fp square root (D = sqrt(S)), correctly rounded |
 | `(frintm D S)`      | A64Inst                 | fp round to integral toward minus infinity (floor) |

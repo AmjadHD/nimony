@@ -899,6 +899,12 @@ proc emitFmadd*(dest: var Bytes; rd, ra, rn, rm: FloatRegister;
 proc emitFdiv*(dest: var Bytes; rd, rn, rm: FloatRegister; single = false) =
   dest.addUint32(fp2(0x1E601800'u32, single) or (encodeFReg(rm) shl 16) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
 
+proc emitFminnm*(dest: var Bytes; rd, rn, rm: FloatRegister; single = false) =
+  dest.addUint32(fp2(0x1E607800'u32, single) or (encodeFReg(rm) shl 16) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
+
+proc emitFmaxnm*(dest: var Bytes; rd, rn, rm: FloatRegister; single = false) =
+  dest.addUint32(fp2(0x1E606800'u32, single) or (encodeFReg(rm) shl 16) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
+
 proc emitFneg*(dest: var Bytes; rd, rn: FloatRegister; single = false) =
   dest.addUint32(fp2(0x1E614000'u32, single) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
 
