@@ -5212,13 +5212,16 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
           if d.kind == InReg and d.r != res.r: g.freeVal(d)
         dest = res
         return
-      if Zbb notin g.md.caps:
-        lengError c, "`abs` on RV32 requires the Zbb extension; pass --feature:zbb",
-                  lengInfo(c)
       let br = g.takeBridge(res.typ, avoid = src)
-      g.movReg(br, src)
-      g.ab.tree NegRv: g.emReg br
-      g.ab.tree MaxRv: (g.emReg res.r; g.emReg src; g.emReg br)
+      if Zbb in g.md.caps:
+        g.movReg(br, src)
+        g.ab.tree NegRv: g.emReg br
+        g.ab.tree MaxRv: (g.emReg res.r; g.emReg src; g.emReg br)
+      else:
+        # The baseline RV32I form: mask = x asr 31; (x xor mask) - mask.
+        g.ab.tree Asr3Rv: (g.emReg br; g.emReg src; g.ab.intLit 31)
+        g.ab.tree Eor3Rv: (g.emReg res.r; g.emReg src; g.emReg br)
+        g.ab.tree Sub3Rv: (g.emReg res.r; g.emReg res.r; g.emReg br)
       g.dropBridge br
       for d in ops:
         if d.kind == InReg and d.r != res.r: g.freeVal(d)
