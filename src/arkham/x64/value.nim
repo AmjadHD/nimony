@@ -5410,7 +5410,8 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
       raiseAssert "arkham x64n: `" & IntrinsicNames[tgt.op] &
                   "` needs a compile-time rotate count"
     rotCount = cnt.ival
-  g.emitIntrinsicOps(tgt.op, tgt.argBits, res.r, src0, rotCount)
+  let unsigned = tgt.op == AbsOp and g.cmpOperandUnsigned(argCurs[0])
+  g.emitIntrinsicOps(tgt.op, tgt.argBits, res.r, src0, rotCount, unsigned)
   for d in ops:
     # `isTemp`: an operand read in place (`instrOperandInPlace`) is a LOCAL'S HOME —
     # `giveBack` would kill a binding and break a seal this row never made.

@@ -4842,6 +4842,31 @@ proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
   g.dropWideRegs(scratch)
   dest = res
 
+proc selectIntInto(g: var CodeGen; tag: A64Inst; res: Location;
+                   src, bReg: Reg; bits: int) =
+  ## `tag` into `res`, read from `src`/`bReg`. Both sources are canonical
+  ## 64-bit values while `res` may be a narrow named local, whose type nifasm
+  ## checks strictly; an explicit cast to the local's own declared type states
+  ## the narrow view (the value IS canonical) without changing the machine code.
+  let nm = g.rb.boundName(res.r)
+  let narrowT = if bits < 64 and nm != NoSymId: g.symType.getOrDefault(nm) else: default(Cursor)
+  if cursorIsNil(narrowT):
+    g.ab.tree tag:
+      g.emReg res.r
+      g.emReg src
+      g.emReg bReg
+  else:
+    g.ab.tree tag:
+      g.emReg res.r
+      var t1 = narrowT
+      g.ab.tree CastX:
+        g.genTypeBody(t1)
+        g.emReg src
+      var t2 = narrowT
+      g.ab.tree CastX:
+        g.genTypeBody(t2)
+        g.emReg bReg
+
 proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   ## FUSED a64 `(instr SYM X*)`: operand placement inline (pool → survivor,
   ## never a bridge — the atomics own x14/x15/x16); resolved operand Locations
@@ -5128,6 +5153,62 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     g.ab.tree RevA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
     if tgt.argBits == 16:
       g.binImm(LsrA64, res.r, 16)
+  of AbsOp:
+    # (abs x): cmp x, 0; neg br, x; csel<lt> res, br, x -- `neg` writes no flags
+    # on A64, so the compare survives it. An unsigned operand is its own abs.
+    let signed = not g.cmpOperandUnsigned(argCurs[0])
+    if g.md.arch == Rv32:
+      # abs(x) = max(x, -x); RV32 has `max` only with Zbb, and the wrap at
+      # `low(T)` is what both instructions do anyway.
+      if g.isWideExpr(argCurs[0]):
+        lengError c, "`abs` on a 64-bit operand is not lowered on RV32",
+                  lengInfo(c)
+      if not signed:
+        if res.r != src: g.movReg(res.r, src)
+        for d in ops:
+          if d.kind == InReg and d.r != res.r: g.freeVal(d)
+        dest = res
+        return
+      let br = g.takeBridge(res.typ, avoid = src)
+      if Zbb in g.md.caps:
+        g.movReg(br, src)
+        g.ab.tree NegRv: g.emReg br
+        g.ab.tree MaxRv:
+          g.emReg res.r
+          g.emReg src
+          g.emReg br
+      else:
+        # The baseline RV32I form: mask = x asr 31; (x xor mask) - mask.
+        g.ab.tree Asr3Rv:
+          g.emReg br
+          g.emReg src
+          g.ab.intLit 31
+        g.ab.tree Eor3Rv:
+          g.emReg res.r
+          g.emReg src
+          g.emReg br
+        g.ab.tree Sub3Rv:
+          g.emReg res.r
+          g.emReg res.r
+          g.emReg br
+      g.dropBridge br
+      for d in ops:
+        if d.kind == InReg and d.r != res.r: g.freeVal(d)
+      dest = res
+      return
+    let br = g.takeBridge(avoid = src)
+    g.movReg(br, src)                  # `neg` is in-place: (neg D)
+    g.ab.tree NegA64: g.emReg br
+    if signed:
+      g.ab.tree CmpA64:
+        g.emReg src
+        g.ab.intLit 0
+    let tag = if signed: CselltA64 else: CselgeA64
+    g.selectIntInto(tag, res, br, src, tgt.argBits)
+    # `abs(low(T))` wraps, so the negated arm must come back to the canonical
+    # narrow form before anybody extends it again.
+    if signed: g.extendTo(res.r, tgt.argBits, signed)
+    g.dropBridge br
   of RorOp, Mul3Op, UmulhOp:
     # The two-source AArch64 rows: three-address, so the destination needs no
     # copy of `a` first. A rotate exists at 32 and 64 bits only; the `w` forms

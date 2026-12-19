@@ -53,6 +53,9 @@ template `[]=`*[T](x: ref T, val: T) =
 
 include "system/arithmetics"
 
+func defined*(x: untyped): bool {.magic: Defined.}
+  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
+
 include "system/comparisons"
 
 func old*(x: int): int {.semantics: "old".} = x
@@ -61,8 +64,6 @@ func old*(x: int): int {.semantics: "old".} = x
   ## mutates a `var` parameter states what the mutation leaves alone:
   ## `ensures: s.len == old(s.len)`.
 
-func defined*(x: untyped): bool {.magic: Defined.}
-  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
 func declared*(x: untyped): bool {.magic: Declared.}
   ## Checks whether the symbol named by `x` is declared in the current scope.
 
@@ -243,6 +244,12 @@ type
   ComparableAndNegatable = concept
     func `<`(x, y: Self): bool
     func `-`(x: Self): Self
+
+when HardwareMinMax:      # the row has a lowering here (see comparisons)
+  func abs*(x: int8): int8 {.intrinsic: "Abs".}
+  func abs*(x: int16): int16 {.intrinsic: "Abs".}
+  func abs*(x: int32): int32 {.intrinsic: "Abs".}
+  func abs*(x: int64): int64 {.intrinsic: "Abs".}
 
 func abs*[T: ComparableAndNegatable](x: T): T {.inline.} =
   ## Returns the absolute value of `x`. Signed arithmetic wraps, so

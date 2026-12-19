@@ -705,7 +705,7 @@ proc genAtomicLoopRmw*(g: var CodeGen; dst, pReg, work: Reg; val: Location;
   g.movReg(dst, RAX)
 
 proc emitIntrinsicOps*(g: var CodeGen; op: IntrinsicOp; argBits: int;
-                      dst, src0: Reg; rotCount: int64) =
+                      dst, src0: Reg; rotCount: int64; unsigned = false) =
   ## Emit one intrinsic row's instruction(s) on ALREADY-PLACED operands. Shared by
   ## the allocator-driven path (`emitInstr`, which reads the placement out of
   ## `plan.locs`) and the `.assembler` path (`genAsmProc`, where the placement is
@@ -749,6 +749,15 @@ proc emitIntrinsicOps*(g: var CodeGen; op: IntrinsicOp; argBits: int;
       else:
         g.emReg dst
       g.ab.intLit rotCount
+  of AbsOp:
+    # dst = x; neg dst (sets SF from -x); if -x >= 0 (i.e. x > 0) take x back.
+    # `low(T)` negates to itself, still negative, so dst stays `low`.
+    if dst != src0: g.movReg(dst, src0)
+    if not unsigned:
+      g.ab.tree NegX64: g.emReg dst
+      g.ab.tree CmovsX64:
+        g.emReg dst
+        g.emReg src0
   of StackPointerOp:
     # The one register arkham otherwise never lets a value be read out of: `rsp`
     # is the frame, and `asmPinReg` rejects it as a home for exactly that reason.

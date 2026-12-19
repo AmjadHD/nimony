@@ -115,6 +115,12 @@ template `>`*(x, y: untyped): untyped =
 type Orderable* = concept
   func `<=`(x, y: Self): bool
 
+const HardwareMinMax = defined(nimNativeBackend) and
+                       (defined(amd64) or defined(arm64) or defined(riscv32))
+  ## Where the `Abs` intrinsic row has a lowering. Native only: the C and LLVM
+  ## back ends derive `abs` from the generic body anyway, so their lowerings
+  ## would be the same code with another name.
+
 func min*(x, y: int8): int8 {.inline,
     ensures: result <= x and result <= y.} =
   if x <= y: x else: y

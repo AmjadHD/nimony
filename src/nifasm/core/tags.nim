@@ -736,6 +736,7 @@ type
     WrgsTagId
     VpopcntTagId
     CpopTagId
+    MaxTagId
 const
   TagData*: array[TagEnum, (string, int)] = [
     ("InvalidTagId", 0),
@@ -1471,5 +1472,6 @@ const
     ("wrfs", 730),
     ("wrgs", 731),
     ("vpopcnt", 732),
-    ("cpop", 733)
+    ("cpop", 733),
+    ("max", 734)
   ]
