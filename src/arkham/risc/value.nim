@@ -4827,8 +4827,12 @@ proc emitFloatMinMax(g: var CodeGen; c: Cursor; op: IntrinsicOp;
   g.emitFValue(a2, fb)
   assert fa.kind == InFReg and fb.kind == InFReg, "arkham a64n: float min/max operands"
   if dest.isTemp and not g.rb.isBoundFTmp(dest.f): g.bindFTmp(dest.f, bits)
-  let tag = if op == FminOp: FminnmA64 else: FmaxnmA64
-  g.ab.tree tag: (g.emFReg(dest.f, bits); g.emFReg(fa.f, bits); g.emFReg(fb.f, bits))
+  template emitSel(tag: untyped) =
+    g.ab.tree tag: (g.emFReg(dest.f, bits); g.emFReg(fa.f, bits); g.emFReg(fb.f, bits))
+  if g.md.arch == Rv32:
+    if op == FminOp: emitSel FminnmRv else: emitSel FmaxnmRv
+  else:
+    if op == FminOp: emitSel FminnmA64 else: emitSel FmaxnmA64
   g.freeVal(fb)
   g.freeVal(fa)
 

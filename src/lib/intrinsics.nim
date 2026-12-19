@@ -725,11 +725,11 @@ const
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {8'u8, 16'u8, 32'u8, 64'u8}, tie: -1, effects: {efPure},
                  uses: {}, defs: {}),
-    IntrinsicRow(cls: icPortable, targets: {tgA64}, arity: 2,           # Fmin
+    IntrinsicRow(cls: icPortable, targets: {tgA64, tgRv32}, arity: 2,    # Fmin
                  params: [ptFloatW, ptFloatW, ptNone, ptNone, ptNone, ptNone],
                  roles: AllIn, ret: ptFloatW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    IntrinsicRow(cls: icPortable, targets: {tgA64}, arity: 2,           # Fmax
+    IntrinsicRow(cls: icPortable, targets: {tgA64, tgRv32}, arity: 2,    # Fmax
                  params: [ptFloatW, ptFloatW, ptNone, ptNone, ptNone, ptNone],
                  roles: AllIn, ret: ptFloatW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
