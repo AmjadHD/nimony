@@ -805,3 +805,4 @@ and not as a table because `gen_instructions` reads *every* line beginning with
 | `(wrgs S)`             | X64Inst | x86-64: `mov gs, S`. Same caveat as `(wrfs)` |
 | `(vpopcnt D S)`        | A64Inst | AdvSIMD population count of S's 16 bytes, reduced to a scalar in D's low byte (`cnt Vd.16b, Vn.16b` + `addv Bd, Vd.16b`). Bytes above a staged 32/64-bit value are zero, so the result is that value's popcount |
 | `(cpop D S)`           | RvInst | Zbb population count of S into D. Not part of the baseline RV32IMAFD target; Arkham emits it only when `--feature:zbb` is given |
+| `(max D S1 S2)`        | RvInst | Zbb signed maximum of S1 and S2 into D. Opt-in like `cpop`: Arkham emits it only when `--feature:zbb` is given |

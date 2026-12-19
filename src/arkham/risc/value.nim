@@ -5203,6 +5203,27 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     # (abs x): cmp x, 0; neg br, x; csel<lt> res, br, x -- `neg` writes no flags
     # on A64, so the compare survives it. An unsigned operand is its own abs.
     let signed = not g.cmpOperandUnsigned(argCurs[0])
+    if g.md.arch == Rv32:
+      # abs(x) = max(x, -x); RV32 has `max` only with Zbb, and the wrap at
+      # `low(T)` is what both instructions do anyway.
+      if not signed:
+        if res.r != src: g.movReg(res.r, src)
+        for d in ops:
+          if d.kind == InReg and d.r != res.r: g.freeVal(d)
+        dest = res
+        return
+      if Zbb notin g.md.caps:
+        lengError c, "`abs` on RV32 requires the Zbb extension; pass --feature:zbb",
+                  lengInfo(c)
+      let br = g.takeBridge(res.typ, avoid = src)
+      g.movReg(br, src)
+      g.ab.tree NegRv: g.emReg br
+      g.ab.tree MaxRv: (g.emReg res.r; g.emReg src; g.emReg br)
+      g.dropBridge br
+      for d in ops:
+        if d.kind == InReg and d.r != res.r: g.freeVal(d)
+      dest = res
+      return
     let br = g.takeBridge(avoid = src)
     g.movReg(br, src)                  # `neg` is in-place: (neg D)
     g.ab.tree NegA64: g.emReg br

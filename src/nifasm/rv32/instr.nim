@@ -422,7 +422,8 @@ proc genCallMarkerRv(n: var Cursor; ctx: var GenContext) =
 
 type
   AluOp = enum
-    aAdd, aSub, aAnd, aOr, aXor, aShl, aShr, aSar, aMul, aDivS, aDivU, aSltu, aMulhu
+    aAdd, aSub, aAnd, aOr, aXor, aShl, aShr, aSar, aMul, aDivS, aDivU, aSltu, aMulhu,
+    aMax
 
 proc emitAluRv(ctx: var GenContext; op: AluOp; d, a: rv.Register;
                b: OperandRv; n: Cursor) =
@@ -451,7 +452,7 @@ proc emitAluRv(ctx: var GenContext; op: AluOp; d, a: rv.Register;
       if v >= 0 and v < 32: (rv.emitSrli(ctx.buf.data, d, a, int(v)); return)
     of aSar:
       if v >= 0 and v < 32: (rv.emitSrai(ctx.buf.data, d, a, int(v)); return)
-    of aMul, aDivS, aDivU, aSltu, aMulhu: discard
+    of aMul, aDivS, aDivU, aSltu, aMulhu, aMax: discard
   let br = toRegRv(ctx, b, n)
   case op
   of aAdd:  rv.emitAdd(ctx.buf.data, d, a, br)
@@ -466,6 +467,7 @@ proc emitAluRv(ctx: var GenContext; op: AluOp; d, a: rv.Register;
   of aDivS: rv.emitDiv(ctx.buf.data, d, a, br)
   of aDivU: rv.emitDivu(ctx.buf.data, d, a, br)
   of aSltu: rv.emitSltu(ctx.buf.data, d, a, br)
+  of aMax:  rv.emitMax(ctx.buf.data, d, a, br)
   of aMulhu: rv.emitMulhu(ctx.buf.data, d, a, br)
 
 proc alu2Rv(n: var Cursor; ctx: var GenContext; op: AluOp) =
@@ -885,6 +887,7 @@ proc genInstRv(n: var Cursor; ctx: var GenContext) =
     let dst = parseDestRv(n, ctx)
     let src = parseOperandRv(n, ctx)
     rv.emitCpop(ctx.buf.data, regOfRv(dst, "destination", n), toRegRv(ctx, src, n))
+  of MaxRv: alu3Rv(n, ctx, aMax)
   of ClzRv:
     # `(clz D S N)` — Zbb count leading zeros. The N operand is shared with the
     # A64/M-instruction row; RV32 has only the 32-bit form and no 64-bit
