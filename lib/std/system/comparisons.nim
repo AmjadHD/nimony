@@ -128,10 +128,29 @@ func min*(x, y: int64): int64 {.inline,
     ensures: result <= x and result <= y.} =
   ## The minimum value of two integers.
   if x <= y: x else: y
-func min*(x, y: float32): float32 {.inline.} =
-  if x <= y or y != y: x else: y
-func min*(x, y: float): float {.inline.} =
-  if x <= y or y != y: x else: y
+const HardwareFMinMax = defined(nimNativeBackend) and
+                        (defined(arm64) or defined(zfa))
+  ## A64 FMIN/FMAX and RV32 Zfa FMINM/FMAXM are exactly IEEE 754-2019
+  ## minimum/maximum; baseline FMIN.S is the older minNum, so it is not.
+
+when HardwareFMinMax:
+  func min*(x, y: float32): float32 {.intrinsic: "Fmin".}
+  func min*(x, y: float): float {.intrinsic: "Fmin".}
+else:
+  func min*(x, y: float32): float32 {.inline.} =
+    if x != x: x
+    elif y != y: y
+    elif x < y: x
+    elif y < x: y
+    else: cast[float32](cast[uint32](x) or cast[uint32](y))
+      # x == y: bits equal except zero signs, which decide
+  func min*(x, y: float): float {.inline.} =
+    if x != x: x
+    elif y != y: y
+    elif x < y: x
+    elif y < x: y
+    else: cast[float](cast[uint](x) or cast[uint](y))
+      # x == y: bits equal except zero signs, which decide
 # originally used T: not SomeFloat:
 func min*[T: Orderable](x, y: T): T {.inline.} =
   ## Generic minimum operator of 2 values based on `<=`.
@@ -150,10 +169,24 @@ func max*(x, y: int64): int64 {.inline,
     ensures: x <= result and y <= result.} =
   ## The maximum value of two integers.
   if y <= x: x else: y
-func max*(x, y: float32): float32 {.inline.} =
-  if y <= x or y != y: x else: y
-func max*(x, y: float): float {.inline.} =
-  if y <= x or y != y: x else: y
+when HardwareFMinMax:
+  func max*(x, y: float32): float32 {.intrinsic: "Fmax".}
+  func max*(x, y: float): float {.intrinsic: "Fmax".}
+else:
+  func max*(x, y: float32): float32 {.inline.} =
+    if x != x: x
+    elif y != y: y
+    elif y < x: x
+    elif x < y: y
+    else: cast[float32](cast[uint32](x) and cast[uint32](y))
+      # x == y: bits equal except zero signs, which decide
+  func max*(x, y: float): float {.inline.} =
+    if x != x: x
+    elif y != y: y
+    elif y < x: x
+    elif x < y: y
+    else: cast[float](cast[uint](x) and cast[uint](y))
+      # x == y: bits equal except zero signs, which decide
 # originally used T: not SomeFloat:
 func max*[T: Orderable](x, y: T): T {.inline.} =
   ## Generic maximum operator of 2 values based on `<=`.

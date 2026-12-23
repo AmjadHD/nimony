@@ -53,6 +53,11 @@ template `[]=`*[T](x: ref T, val: T) =
 
 include "system/arithmetics"
 
+func defined*(x: untyped): bool {.magic: Defined.}
+  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
+func declared*(x: untyped): bool {.magic: Declared.}
+  ## Checks whether the symbol named by `x` is declared in the current scope.
+
 include "system/comparisons"
 
 func old*(x: int): int {.semantics: "old".} = x
@@ -60,11 +65,6 @@ func old*(x: int): int {.semantics: "old".} = x
   ## `.ensures`, which is never evaluated at run time — it is how a routine that
   ## mutates a `var` parameter states what the mutation leaves alone:
   ## `ensures: s.len == old(s.len)`.
-
-func defined*(x: untyped): bool {.magic: Defined.}
-  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
-func declared*(x: untyped): bool {.magic: Declared.}
-  ## Checks whether the symbol named by `x` is declared in the current scope.
 
 func astToStr*[T](x: T): string {.magic: AstToStr.}
   ## Converts the AST of `x` into a string representation. This is very useful

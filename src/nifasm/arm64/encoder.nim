@@ -928,6 +928,12 @@ proc emitFcsel*(dest: var Bytes; rd, rn, rm: FloatRegister; cond: Condition;
               (encodeFReg(rn) shl 5) or
               encodeFReg(rd))
 
+proc emitFmin*(dest: var Bytes; rd, rn, rm: FloatRegister; single = false) =
+  dest.addUint32(fp2(0x1E605800'u32, single) or (encodeFReg(rm) shl 16) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
+
+proc emitFmax*(dest: var Bytes; rd, rn, rm: FloatRegister; single = false) =
+  dest.addUint32(fp2(0x1E604800'u32, single) or (encodeFReg(rm) shl 16) or (encodeFReg(rn) shl 5) or encodeFReg(rd))
+
 proc emitScvtf*(dest: var Bytes; rd: FloatRegister; rn: Register; single = false) =  # SCVTF Dd/Sd, Xn
   dest.addUint32(fp2(0x9E620000'u32, single) or (encodeReg(rn) shl 5) or encodeFReg(rd))
 

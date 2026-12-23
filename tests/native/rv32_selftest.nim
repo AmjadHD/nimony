@@ -507,6 +507,21 @@ check "fmax.s", F2_0:
     b.loadF(F0, F1_0); b.loadF(F1, F2_0)
     b.data.emitFmax(F2, F0, F1, FpS)
     b.data.emitFmvXW(A0, F2))
+check "fminm.s propagates a NaN as the canonical NaN", 0x7FC00000'u32:
+  (proc (b: var Buffer) =
+    b.loadF(F0, F1_0); b.loadF(F1, 0x7FC00000'u32)
+    b.data.emitFminm(F2, F0, F1, FpS)
+    b.data.emitFmvXW(A0, F2))
+check "fminm.s zero tie is -0", 0x80000000'u32:
+  (proc (b: var Buffer) =
+    b.loadF(F0, 0x00000000'u32); b.loadF(F1, 0x80000000'u32)
+    b.data.emitFminm(F2, F0, F1, FpS)
+    b.data.emitFmvXW(A0, F2))
+check "fmaxm.s zero tie is +0", 0:
+  (proc (b: var Buffer) =
+    b.loadF(F0, 0x80000000'u32); b.loadF(F1, 0x00000000'u32)
+    b.data.emitFmaxm(F2, F0, F1, FpS)
+    b.data.emitFmvXW(A0, F2))
 check "feq.s writes a GPR, not a flag", 1:
   (proc (b: var Buffer) =
     b.loadF(F0, F2_0); b.loadF(F1, F2_0)
@@ -553,6 +568,19 @@ check "fadd.d through memory", 0x40080000'u32:
     b.data.emitFadd(F2, F0, F1, FpD)
     b.data.emitFsd(F2, Sp, 16)
     b.data.emitLw(A0, Sp, 20)                                       # high word
+    b.data.emitAddi(Sp, Sp, 32))
+check "fminm.d through memory", 0x3FF00000'u32:
+  (proc (b: var Buffer) =
+    b.data.emitAddi(Sp, Sp, -32)
+    b.data.emitLi(T0, 0); b.data.emitSw(T0, Sp, 0)
+    b.data.emitLi(T0, 0x3FF00000'u32); b.data.emitSw(T0, Sp, 4)     # 1.0
+    b.data.emitLi(T0, 0); b.data.emitSw(T0, Sp, 8)
+    b.data.emitLi(T0, 0x40000000'u32); b.data.emitSw(T0, Sp, 12)    # 2.0
+    b.data.emitFld(F0, Sp, 0)
+    b.data.emitFld(F1, Sp, 8)
+    b.data.emitFminm(F2, F0, F1, FpD)
+    b.data.emitFsd(F2, Sp, 16)
+    b.data.emitLw(A0, Sp, 20)                                       # high word of 1.0
     b.data.emitAddi(Sp, Sp, 32))
 check "fcvt.d.s widens exactly", 0x40080000'u32:
   (proc (b: var Buffer) =

@@ -813,3 +813,7 @@ and not as a table because `gen_instructions` reads *every* line beginning with
 | `(clgi)`               | X64Inst | x86-64 (AMD SVM): clear the global interrupt flag: no interrupt, NMI or SMI is taken until `(stgi)`. Ring 0 only |
 | `(stgi)`               | X64Inst | x86-64 (AMD SVM): set the global interrupt flag again |
 | `(invlpga)`            | X64Inst | x86-64 (AMD SVM): invalidate the TLB entry for the guest-virtual address in RAX under the ASID in ECX. Ring 0 only |
+| `(fmin D S1 S2)` | A64Inst | fp minimum (IEEE 754-2019) |
+| `(fmax D S1 S2)` | A64Inst | fp maximum (IEEE 754-2019) |
+| `(fminm D S1 S2)` | RvInst | fp minimum (Zfa, IEEE 754-2019) |
+| `(fmaxm D S1 S2)` | RvInst | fp maximum (Zfa, IEEE 754-2019) |

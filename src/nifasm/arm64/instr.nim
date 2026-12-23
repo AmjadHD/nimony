@@ -1689,6 +1689,17 @@ proc genInstA64(n: var Cursor; ctx: var GenContext) =
     of FmulA64: arm64.emitFmul(ctx.buf.data, rd, rd, rs, single)
     else:       arm64.emitFdiv(ctx.buf.data, rd, rd, rs, single)
 
+  of FminA64, FmaxA64:
+    # (fmin D S1 S2): D = the smaller of S1/S2, IEEE 754-2019 `minimum`.
+    inc n
+    let single = isA64FpSingle(n, ctx)
+    let rd = parseFloatOperandA64(n, ctx)
+    let s1 = parseFloatOperandA64(n, ctx)
+    let s2 = parseFloatOperandA64(n, ctx)
+    case instTag
+    of FminA64: arm64.emitFmin(ctx.buf.data, rd, s1, s2, single)
+    else:       arm64.emitFmax(ctx.buf.data, rd, s1, s2, single)
+
   of FnegA64:
     inc n
     let single = isA64FpSingle(n, ctx)

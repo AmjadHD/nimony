@@ -39,6 +39,8 @@ type
     ClzOp
     PopcountOp
     BswapOp
+    FminOp
+    FmaxOp
     # ── target-pinned (`{.instruction: "X".}`): exactly one machine instruction.
     #    The name is the nifasm instruction tag.
     BsfOp
@@ -533,7 +535,7 @@ type
 
 const
   IntrinsicNames*: array[IntrinsicOp, string] = [
-    "", "Ctz", "Clz", "Popcount", "Bswap",
+    "", "Ctz", "Clz", "Popcount", "Bswap", "Fmin", "Fmax",
     "bsf", "bsr", "popcnt", "bswap", "rol", "ror", "clz", "rbit", "rev",
     "cmp", "test",
     # nifasm's own condition tags, verbatim — `of` and `no` included. They were
@@ -733,6 +735,15 @@ const
     IntrinsicRow(cls: icPortable, targets: {tgX64, tgA64}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {16'u8, 32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
+
+    IntrinsicRow(cls: icPortable, targets: {tgA64, tgRv32}, arity: 2,      # Fmin
+                 params: [ptFloatW, ptFloatW, ptNone, ptNone, ptNone, ptNone],
+                 roles: AllIn, ret: ptFloatW,
+                 widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
+    IntrinsicRow(cls: icPortable, targets: {tgA64, tgRv32}, arity: 2,      # Fmax
+                 params: [ptFloatW, ptFloatW, ptNone, ptNone, ptNone, ptNone],
+                 roles: AllIn, ret: ptFloatW,
+                 widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
 
     # ── x86-64 ─────────────────────────────────────────────────────────────
     # `bsf`/`bsr` leave the destination unmodified when the source is zero, so

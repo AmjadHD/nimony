@@ -30,6 +30,12 @@ fallback, while `--cpuExtension:zbb` must select `clz` for both the 32-bit form 
 the high/low split of the 64-bit form. Both runs must return the same result.
 Zbb is opt-in because the baseline target does not promise it.
 
+`tester.rv32ZfaTests` covers Zfa with the `fminm` fixture here (single-precision;
+the `.d` encoding is pinned by the encoder self-test, as staging a double through
+a GPR is refused independently of Zfa): without `--cpuExtension:zfa` arkham must
+refuse `Fmin` by name (baseline `FMIN.S` is minNum, not 2019 `minimum`); with it,
+`(fminm …)`/`(fmaxm …)` must run under `-cpu rv32,zfa=on` to exit 255.
+
 ## 126 of 130 shared, plus 4 RV32-native — and nothing left unsupported
 
 The pass no longer runs `err_*` fixtures — those must NOT compile, on any target,
