@@ -28,7 +28,18 @@ RV32IMAFD run must emit the SWAR fallback, while `--cpuExtension:zbb` must selec
 `clz_builtins` and `ctz_builtins` fixtures: baseline must use the SWAR
 fallback, while `--cpuExtension:zbb` must select `clz` for both the 32-bit form and
 the high/low split of the 64-bit form. Both runs must return the same result.
-Zbb is opt-in because the baseline target does not promise it.
+Zbb is opt-in because the baseline target does not promise it. The fixture is single-precision: staging
+a double constant through a 32-bit GPR (`fmv.x.d`) is refused by nifasm
+independently of Zfa, so the `.d` encoding is pinned by the encoder self-test
+instead.
+
+`tester.rv32ZfaTests` covers the other opt-in extension, with the `fminm`
+fixture in this directory: the float `min`/`max` intrinsic's eight 2019 checks
+(exit 255). Without `--cpuExtension:zfa` arkham must refuse `Fmin` by name — the
+baseline `FMIN.S`/`FMAX.S` are the older minNum, not the operations the
+intrinsic declares — and with it, it must select `(fminm …)`/`(fmaxm …)` and
+run under `-cpu rv32,zfa=on`. Zfa is opt-in for the same reason Zbb is: the
+baseline target does not promise it.
 
 ## 126 of 130 shared, plus 4 RV32-native — and nothing left unsupported
 

@@ -586,6 +586,10 @@ and not as a table because `gen_instructions` reads *every* line beginning with
 | `(fsub D S)`        | A64Inst, MInst, RvInst | fp subtract (D = D - S) |
 | `(fmul D S)`        | A64Inst, MInst, RvInst | fp multiply (D = D * S) |
 | `(fdiv D S)`        | A64Inst, MInst, RvInst | fp divide (D = D / S) |
+| `(fmin D S1 S2)`    | A64Inst                | fp minimum: D = the smaller of S1/S2, IEEE 754-2019 `minimum` - a NaN operand propagates and the zero tie is `-0` |
+| `(fmax D S1 S2)`    | A64Inst                | fp maximum, the `fmax` twin: NaN propagates, the zero tie is `+0` |
+| `(fminm D S1 S2)`   | RvInst                 | fp minimum (Zfa `fminm.s`/`fminm.d`): D = the smaller of S1/S2, IEEE 754-2019 `minimum` - a NaN operand gives the canonical NaN and the zero tie is `-0` |
+| `(fmaxm D S1 S2)`   | RvInst                 | fp maximum (Zfa), the `fminm` twin: NaN gives the canonical NaN, the zero tie is `+0` |
 | `(fneg D)`          | A64Inst, MInst, RvInst | fp negate (D = -D) |
 | `(fsqrt D S)`       | A64Inst                 | fp square root (D = sqrt(S)), correctly rounded |
 | `(frintm D S)`      | A64Inst                 | fp round to integral toward minus infinity (floor) |

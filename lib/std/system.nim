@@ -53,6 +53,9 @@ template `[]=`*[T](x: ref T, val: T) =
 
 include "system/arithmetics"
 
+func defined*(x: untyped): bool {.magic: Defined.}
+  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
+
 include "system/comparisons"
 
 func old*(x: int): int {.semantics: "old".} = x
@@ -61,8 +64,6 @@ func old*(x: int): int {.semantics: "old".} = x
   ## mutates a `var` parameter states what the mutation leaves alone:
   ## `ensures: s.len == old(s.len)`.
 
-func defined*(x: untyped): bool {.magic: Defined.}
-  ## Checks whether the symbol named by `x` is defined (typically via `-d:name` or `define`).
 func declared*(x: untyped): bool {.magic: Declared.}
   ## Checks whether the symbol named by `x` is declared in the current scope.
 

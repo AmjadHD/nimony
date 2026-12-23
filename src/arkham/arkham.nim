@@ -47,7 +47,8 @@ Options:
                            `x`; Nimony passes the rest (`posix`, `bsd`, ...)
   --cpuExtension:NAME       target CPU extension beyond the baseline model,
                             validated by name (`zbb` on RV32 selects `cpop`/
-                            `clz` over the SWAR fallback). Baseline
+                            `clz` over the SWAR fallback; `zfa` selects
+                            `fminm`/`fmaxm` for float `min`/`max`). Baseline
                             embedded/riscv32 remains RV32IMAFD
   --layout:FILE            bare-metal targets only: the BOARD — its memory regions, which
                            region each section lives in, the stack slots and
@@ -72,7 +73,7 @@ Supported --os/--cpu combinations (same symbols as Nimony's flags):
   embedded/avr  embedded/riscv32  embedded/amd64
   (embedded/arm32 is bare-metal Cortex-M4; see doc/internals/cortex_m.md.
    embedded/avr is bare-metal avr5; see doc/internals/avr.md.
-   embedded/riscv32 is bare-metal RV32IMAFD; add `--cpuExtension:zbb` for Zbb.)
+   embedded/riscv32 is bare-metal RV32IMAFD; add `--cpuExtension:zbb` for Zbb, `--cpuExtension:zfa` for Zfa.)
    embedded/amd64 is a UEFI application; see doc/internals/x64_efi.md)
 """
 
@@ -161,7 +162,7 @@ proc archOf(os, cpu: string): string =
          QuitFailure)
 
 proc run(input, output, arch: string; board: layout.Layout; crt: bool;
-         facts: seq[string]; strict, zbb: bool) =
+         facts: seq[string]; strict, zbb, zfa: bool) =
   # One shared tag pool across the main module and any foreign modules the
   # program model loads on demand, so tag ordinals (hence stmtKind/typeKind
   # decoding) line up across modules.
@@ -179,7 +180,7 @@ proc run(input, output, arch: string; board: layout.Layout; crt: bool;
                generateCortexM(buf, input, tags, board, facts, strict)
              of "avr": generateAvr(buf, input, tags, facts, strict)
              of "riscv32", "rv32":
-               generateRv32(buf, input, tags, board, facts, strict, zbb)
+               generateRv32(buf, input, tags, board, facts, strict, zbb, zfa)
              else: quit("arkham: unknown --arch:" & arch, QuitFailure)
   onRaiseQuit writeFile(output, code)
 
@@ -190,6 +191,7 @@ proc main() =
   var crt = false
   var strict = false
   var zbb = false
+  var zfa = false
   for kind, key, val in getopt():
     case kind
     of cmdArgument:
@@ -206,6 +208,8 @@ proc main() =
         if findCpuExtension(val.normalize, ext):
           if ext.name == "zbb":
             zbb = true
+          elif ext.name == "zfa":
+            zfa = true
           else:
             quit("arkham: --cpuExtension:" & val & " is a known CPU extension " &
                  "but arkham has no lowering for it", QuitFailure)
@@ -248,7 +252,12 @@ proc main() =
     discard findCpuExtension("zbb", ext)
     quit("arkham: --cpuExtension:" & ext.name &
          " is only valid for target CPU " & ext.cpu, QuitFailure)
-  run(input, output, arch, board, crt, facts, strict, zbb)
+  if zfa and arch notin ["riscv32", "rv32"]:
+    var ext = CpuExtension()
+    discard findCpuExtension("zfa", ext)
+    quit("arkham: --cpuExtension:" & ext.name &
+         " is only valid for target CPU " & ext.cpu, QuitFailure)
+  run(input, output, arch, board, crt, facts, strict, zbb, zfa)
   when defined(arkhamTempDbg): dumpTempStats()
 
 when isMainModule:

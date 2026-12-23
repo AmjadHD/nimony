@@ -213,6 +213,9 @@ let
       # NOT `Zbb`: cpop and clz are also Zbb. They become legal only in the
       #   opt-in variant below, never in the baseline RV32IMAFD model. The
       #   baseline software clz sequence deliberately does not set this cap.
+      # NOT `Zfa`: `fminm`/`fmaxm` are Zfa too. They become legal only in the
+      #   opt-in variant below, never in the baseline RV32IMAFD model (whose
+      #   FMIN.S/FMAX.S are the older minNum, not the 2019 minimum/maximum).
       # NOT `FloatConvert`: the precision convert is spelled `fcvt.s.d`, which is
       #   not the `(fcvt …)` row AArch64 uses. A tag for it is outstanding.
       # NOT `SimdVector`: the V extension is not baseline and would not share
@@ -233,12 +236,14 @@ let
     intCallerSavedSet: {R1, R5, R6, R7, R10..R17, R28, R29, R30},
     convClobbersGpr: @ConvClobbersGpr)
 
-proc rv32MachineZbb*(): MachineDesc =
-  ## The opt-in RV32 variant that also has Zbb. Everything else is the baseline
-  ## model above; the capability changes only which instructions the emitter may
-  ## select, and `--cpuExtension:zbb` is the user's assertion that the core has them.
+proc rv32MachineWith*(zbb, zfa: bool): MachineDesc =
+  ## The opt-in RV32 variants. Everything else is the baseline model above; the
+  ## capabilities change only which instructions the emitter may select, and
+  ## `--cpuExtension:zbb`/`--cpuExtension:zfa` are the user's assertion that
+  ## the core has them.
   result = rv32Machine
-  result.caps.incl Zbb
+  if zbb: result.caps.incl Zbb
+  if zfa: result.caps.incl Zfa
 
 proc regName*(r: Reg): string =
   ## The asm-NIF spelling of a GPR slot. RV32 reuses AArch64's tags outright —

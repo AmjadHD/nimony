@@ -545,6 +545,13 @@ proc emitFmin*(dest: var Bytes; rd, rs1, rs2: FloatRegister; w: FpWidth) =
 proc emitFmax*(dest: var Bytes; rd, rs1, rs2: FloatRegister; w: FpWidth) =
   dest.word encFp(0x05, w, fn(rd), fn(rs1), fn(rs2), 1)
 
+proc emitFminm*(dest: var Bytes; rd, rs1, rs2: FloatRegister; w: FpWidth) =
+  ## Zfa `fminm`: like `emitFmin` but a NaN operand gives the canonical NaN
+  ## (rm=2; the base encoding's rm=0 is minNum).
+  dest.word encFp(0x05, w, fn(rd), fn(rs1), fn(rs2), 2)
+proc emitFmaxm*(dest: var Bytes; rd, rs1, rs2: FloatRegister; w: FpWidth) =
+  dest.word encFp(0x05, w, fn(rd), fn(rs1), fn(rs2), 3)
+
 # The comparisons write a GPR, not a flag — 1 or 0. This is the FP half of the
 # same fact the header opens with, and it is why an `(fcmp)` followed by a branch
 # fuses just as an integer `(cmp)` does.

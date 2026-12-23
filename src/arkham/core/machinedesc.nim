@@ -140,6 +140,11 @@ type
                       ## with `--cpuExtension:zbb`, which is what makes `(cpop …)` and
                       ## `(clz …)` legal instead of a trap on a core that only
                       ## implements the base.
+    Zfa               ## the selected RV32 target includes the Zfa extension. NOT
+                      ## part of the baseline either: `--cpuExtension:zfa` opts in, which
+                      ## is what makes `(fminm …)`/`(fmaxm …)` legal — the IEEE
+                      ## 754-2019 minimum/maximum encodings. The baseline FMIN.S/
+                      ## FMAX.S are the older minNum, so they do not qualify.
     FloatConvert      ## a one-instruction convert BETWEEN float precisions
                       ## (`fcvt`). Reachable only where `Float64` is also present —
                       ## with one precision there is nothing to convert to — but it

@@ -964,6 +964,21 @@ proc genInstRv(n: var Cursor; ctx: var GenContext) =
       of FsubRv: rv.emitFsub(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
       of FmulRv: rv.emitFmul(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
       else:      rv.emitFdiv(ctx.buf.data, dst.freg, dst.freg, src.freg, w)
+  of FminmRv, FmaxmRv:
+    # (fminm D S1 S2): three-operand Zfa minimum (unlike the destructive
+    # two-operand arithmetic above).
+    inc n
+    let dst = parseDestRv(n, ctx)
+    let s1 = parseOperandRv(n, ctx)
+    let s2 = parseOperandRv(n, ctx)
+    if not dst.isFloat or not s1.isFloat or not s2.isFloat:
+      error("RV32: `(fminm D S1 S2)` needs three float registers", n)
+    else:
+      let w = dst.fw
+      if instTag == FminmRv:
+        rv.emitFminm(ctx.buf.data, dst.freg, s1.freg, s2.freg, w)
+      else:
+        rv.emitFmaxm(ctx.buf.data, dst.freg, s1.freg, s2.freg, w)
   of ScvtfRv, UcvtfRv:
     inc n
     let dst = parseDestRv(n, ctx)

@@ -197,6 +197,8 @@ let arkhamX64Unsupported: seq[string] = (if hostHasAvx2(): @[] else: @["x64_vec2
   # fixture is exactly what should run). Two lists, one rule — an `.assembler`
   # body belongs to the target it names.
   "assembler_a64",
+  # `Fmin`/`Fmax` lower on A64 only (see the intrinsic table).
+  "a64_fmin",
 ]
 
 const arkhamDarwinUnsupported: seq[string] =
@@ -2196,6 +2198,52 @@ proc rv32ZbbTests() =
     removeFile elf
   echo "6 / 6 RV32 bit-builtin tests successful"
 
+proc rv32ZfaTests() =
+  ## The float min/max intrinsic on RV32, both directions: without Zfa arkham
+  ## must refuse `Fmin` by name (the baseline FMIN.S is minNum, not the 2019
+  ## operations the intrinsic declares); with `--cpuExtension:zfa` it must select
+  ## `fminm`/`fmaxm` and the image must run the eight 2019 checks (exit 255)
+  ## on a QEMU CPU that has the extension.
+  let qemu = requiredExe(rv32Qemu, "the RV32 Zfa tests")
+  if qemu.len == 0:
+    echo rv32Qemu, " not found - skipping the RV32 Zfa tests"
+    return
+  let arkhamExe = ("tests" / "native" / "bin" / "arkham").addFileExt(ExeExt)
+  let nifasmExe = ("tests" / "native" / "bin" / "nifasm").addFileExt(ExeExt)
+  let src = "tests" / "native" / "arkham_rv32" / "fminm.c.nif"
+  let stem = "tests" / "native" / "arkham_rv32" / "fminm"
+  let asmNif = stem & ".asm.nif"
+  let elf = stem & ".elf"
+  execExpectFailure(quoteShell(arkhamExe) &
+    " --os:embedded --cpu:riscv32 -o:" & quoteShell(asmNif) & " " &
+    quoteShell(src),
+    "requires the Zfa extension")
+  let (ao, ac) = execCmdEx(quoteShell(arkhamExe) &
+    " --os:embedded --cpu:riscv32 --cpuExtension:zfa -o:" & quoteShell(asmNif) &
+    " " & quoteShell(src))
+  if ac != 0:
+    quit "FAILURE (RV32 Zfa codegen)\n" & ao
+  let asmText = readFile(asmNif)
+  if "(fminm" notin asmText or "(fmaxm" notin asmText:
+    quit "FAILURE (RV32 Zfa codegen): fminm/fmaxm not selected\n" & asmText
+  let (no, nc) = execCmdEx(quoteShell(nifasmExe) & " -o:" & quoteShell(elf) &
+                           " " & quoteShell(asmNif))
+  if nc != 0:
+    quit "FAILURE (RV32 Zfa assemble)\n" & no
+  var args: seq[string] = @[]
+  for a in rv32Args: args.add a
+  args.add elf
+  args.add "-cpu"
+  args.add "rv32,zfa=on"
+  let (output, code) = runProgram(qemu, args)
+  if code == timeoutExitCode:
+    quit "FAILURE (TIMEOUT) RV32 Zfa\n" & output
+  if code != 255:
+    quit "FAILURE (RV32 Zfa): exit code " & $code & ", expected 255\n" & output
+  removeFile asmNif
+  removeFile elf
+  echo "RV32 Zfa tests successful"
+
 const rv32StressLevel = 2
   ## `ARKHAM_STRESS=k` for the RV32 pass below. TWO, and the number is
   ## `EmitterBridgeDemand` — the same relation `StagingFloor` states for x86-64.
@@ -2826,7 +2874,7 @@ const cortexMUnsupported: seq[string] = @[
   # `tests/native/arkham_m/fp32_*` — and a double is refused rather than lowered through
   # a softfloat library nobody asked for. `a64_fcsel_select` additionally names
   # `fcsel`, which is A64-only.
-  "a64_fcsel_select", "a64_vec_instr", "x64_vec128_spill", "x64_vec256_spill", "addrfloat", "float_array_index", "float_global_field",
+  "a64_fmin", "a64_fcsel_select", "a64_vec_instr", "x64_vec128_spill", "x64_vec256_spill", "addrfloat", "float_array_index", "float_global_field",
   "float_global_read", "float_neg_zero", "float_special_values", "fp3264", "fparg_spill",
   "fparith", "fparith2", "fparray", "fpasgn", "fpasgn2", "fpcall", "fpcmp", "fmadd",
   "fpdeep", "fpderef", "fpfield", "fpfunc", "fpparamspill", "fpspill",
@@ -3083,6 +3131,7 @@ rv32SelfTest()
 rv32AsmTests()
 rv32CodegenTests()
 rv32ZbbTests()
+rv32ZfaTests()
 rv32RejectionTests()
 rv32StressTests()
 rv32StressTests(moves = "late")
