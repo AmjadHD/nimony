@@ -740,6 +740,9 @@ proc asmInstr*(g: var CodeGen; destC: Cursor; dst: Reg; c: Cursor) =
     lengError c, "`" & IntrinsicNames[tgt.op] & "` has no " &
               g.md.targetName & " lowering; an " &
               "`.assembler` proc has no fallback path", g.asmInfo
+  let missing = missingExts(g.md, row)
+  if missing != {}:
+    lengError c, missingExtsError(tgt.op, missing), g.asmInfo
   if row.isFlagRead:
     lengError c, "`" & IntrinsicNames[tgt.op] & "()` is a flag, not a value; " &
               "it can only be an `if` condition", g.asmInfo

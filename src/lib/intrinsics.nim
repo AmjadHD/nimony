@@ -26,9 +26,11 @@
 ##   `emitInstr`, and nifasm (a typed assembler) is the backstop that catches a
 ##   row which is wrong or too loose.
 ##
-## The file is deliberately dependency-free (plain data, no NIF API), so both
-## the nifstreams-based front end and the nifcore-based back end can use it
-## without dragging in the other's cursor type.
+## The file is deliberately plain data (no NIF API; `platform` only for
+## the extension kind), so both the front end and the back end can use
+## it without dragging in the other's cursor type.
+
+import platform
 
 type
   IntrinsicOp* = enum
@@ -510,6 +512,10 @@ type
   IntrinsicRow* = object
     cls*: IntrinsicClass
     targets*: set[IntrinsicTarget]  ## where the opcode exists at all
+    exts*: set[CpuExtensionKind]    ## extensions the lowering requires on
+                                    ## targets whose CPU row lists them
+                                    ## (`{}` = ungated); enforced beside
+                                    ## the `targets` check in the emitters.
     arity*: int                     ## number of *source* operands (= params)
     params*: array[MaxOperands, PatKind]
     roles*: array[MaxOperands, OperandRole]
@@ -770,7 +776,7 @@ const
 
     # ── AArch64 ────────────────────────────────────────────────────────────
     # Three-address, so no tie. `clz(rbit(x))` is the a64 `Ctz`.
-    IntrinsicRow(cls: icPinned, targets: {tgA64}, arity: 1,
+    IntrinsicRow(cls: icPinned, targets: {tgA64, tgRv32}, exts: {cekZbb}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
     IntrinsicRow(cls: icPinned, targets: {tgA64}, arity: 1,

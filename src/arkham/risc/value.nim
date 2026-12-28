@@ -5003,6 +5003,9 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     lengError c, "`" & IntrinsicNames[tgt.op] & "` has no " &
               g.md.targetName & " lowering — " &
               "guard the call with a `when`"
+  let missing = missingExts(g.md, row)
+  if missing != {}:
+    lengError c, missingExtsError(tgt.op, missing)
   if tgt.op.isMemOp:
     g.emitMemInstr(c, tgt.op, dest)
     return
@@ -5235,9 +5238,7 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   let bits = if tgt.argBits in [8, 16, 32]: 32 else: 64
   case tgt.op
   of ClzPinnedOp, ClzOp:
-    if g.md.arch == Rv32 and cekZbb notin g.md.extensions:
-      lengError c, "`" & IntrinsicNames[tgt.op] &
-        "` on RV32 requires the Zbb extension; pass --cpuExtension:zbb"
+    # RV32 Zbb requirement: refused by the `missingExts` guard above.
     g.ab.tree ClzA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
   of PopcountOp:
     if g.md.arch == Rv32 and cekZbb in g.md.extensions:

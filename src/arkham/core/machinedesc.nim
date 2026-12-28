@@ -25,6 +25,7 @@ import std / assertions
 import asmslots
 import nifcore   # `Cursor`: a `Mem` location captures the lvalue subtree to re-emit
 import "../../lib/platform"  # `CpuExtensionKind`, for `MachineDesc.extensions`
+import "../../lib/intrinsics"  # `IntrinsicRow`, for `missingExts`
 
 const MaxStraightLineCopy* = 128
   ## An aggregate copy of more bytes than this is a loop (`copyAggrLoop`), not a
@@ -539,6 +540,40 @@ template dontCare*: Location =
   ## `const`) because `Location` now embeds a `Cursor`, which has no static
   ## representation — but `Undef` carries none, so this is a cheap literal.
   Location(kind: Undef)
+
+func intrinsicTarget*(arch: TargetArch): IntrinsicTarget =
+  ## The tag the shared intrinsic row table uses for this arch.
+  case arch
+  of X86: tgX64
+  of Arm64: tgA64
+  of ThumbM: tgThumbM
+  of Rv32: tgRv32
+  of Avr:  # unreachable: AVR never reaches the intrinsic table
+    raiseAssert "arkham: this target does not reach the load/store intrinsic table"
+
+const CpusOfArch*: array[TargetArch, set[TSystemCPU]] = [
+  {cpuAmd64},                    # X86
+  {cpuArm64},                    # Arm64
+  {cpuArm},                      # ThumbM
+  {cpuAVR},                      # Avr
+  {cpuRiscV32, cpuRiscV64}]      # Rv32
+
+func missingExts*(md: MachineDesc; row: IntrinsicRow): set[CpuExtensionKind] =
+  ## Extensions `row`'s lowering here requires but this invocation did
+  ## not assert. A kind gates only when some CPU row of this arch lists
+  ## it (`cekZbb` is RV32-family, so the same row is baseline on A64).
+  var applicable: set[CpuExtensionKind] = {}
+  for cpu in CpusOfArch[md.arch]:
+    applicable = applicable + CPU[cpu].extensions
+  result = (row.exts * applicable) - md.extensions
+
+func missingExtsError*(op: IntrinsicOp; missing: set[CpuExtensionKind]): string =
+  ## "clz requires --cpuExtension:zbb".
+  var ids = ""
+  for kind in missing:
+    if ids.len > 0: ids.add ","
+    ids.add $kind
+  IntrinsicNames[op] & " requires --cpuExtension:" & ids
 
 proc needsReg*(typ: AsmSlot): Location {.inline.} =
   ## A "must be a GPR, your choice" destination: the callee resolves it to a
