@@ -728,11 +728,12 @@ const
     IntrinsicRow(cls: icPortable, targets: {tgX64, tgA64}, arity: 1,
                  params: Un, roles: AllIn, ret: ptInt32,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    # `Popcount` lowers to SSE4.2 `POPCNT` on x86-64, AdvSIMD `vpopcnt` on AArch64,
-    # and a SWAR expansion on Cortex-M/RV32. RV32 selects the Zbb `cpop`
-    # instruction when the feature is enabled and keeps the expansion otherwise;
-    # 64-bit operands on the 32-bit targets are counted a word at a time.
-    IntrinsicRow(cls: icPortable, targets: {tgX64, tgA64, tgThumbM, tgRv32}, arity: 1,
+    # `Popcount` lowers to POPCNT on x86-64 (gated: absent from the v1 psABI),
+    # AdvSIMD `vpopcnt` on AArch64, and Zbb `cpop` on RV32 (gated likewise).
+    # Elsewhere system.nim's wrapper falls back to the generic formula.
+    # 64-bit operands on 32-bit targets are counted a word at a time.
+    IntrinsicRow(cls: icPortable, targets: {tgX64, tgA64, tgRv32},
+                 exts: {cekPopcnt, cekZbb}, arity: 1,
                  params: Un, roles: AllIn, ret: ptInt32,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
     # A byte swap preserves the width, so `W` appears on both sides.

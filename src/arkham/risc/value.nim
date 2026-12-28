@@ -4942,9 +4942,9 @@ proc emitFloatInstr(g: var CodeGen; c: Cursor; op: IntrinsicOp; dest: var Locati
 
 proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
                       dest: var Location) =
-  ## `Popcount` of a 64-bit operand on a 32-bit target. The value is two words
-  ## in memory, so the wide lowering's own scratch pool supplies the high word
-  ## and the SWAR scratch; the result is still one `int32` in a register.
+  ## `Popcount` of a 64-bit operand on RV32 under Zbb (the row no longer
+  ## claims ThumbM). The value is two words in memory, so the wide
+  ## lowering's own scratch pool supplies the high word.
   case dest.kind
   of NeedsReg, RegOrImm: dest = g.takeInstrReg(dest.typ, false)
   of Undef: dest = g.takeInstrReg(ScalarSlot, false)
@@ -4960,18 +4960,14 @@ proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
   if sealedHere: g.plan.unseal {res.r}
   if res.isTemp and not g.rb.isBoundTemp(res.r):
     g.bindTemp(res.r, res.typ)
-  let scratch = g.takeWideRegs(3, "a 64-bit popcount")
+  let scratch = g.takeWideRegs(1, "a 64-bit popcount")
   let high = scratch[0]
-  let s1 = scratch[1]
-  let s2 = scratch[2]
   g.wideLoad(res.r, wide, 0)
   g.wideLoad(high, wide, 1)
-  if g.md.arch == Rv32 and cekZbb in g.md.extensions:
-    g.ab.tree CpopRv: (g.emReg res.r; g.emReg res.r)
-    g.ab.tree CpopRv: (g.emReg high; g.emReg high)
-  else:
-    g.emitPopcountSw(res.r, s1, s2, 32)
-    g.emitPopcountSw(high, s1, s2, 32)
+  # Reached only under Zbb: the `exts` guard in emitInstr refused RV32
+  # without it, and ThumbM no longer claims the target.
+  g.ab.tree CpopRv: (g.emReg res.r; g.emReg res.r)
+  g.ab.tree CpopRv: (g.emReg high; g.emReg high)
   g.binReg3(AddA64, res.r, res.r, high)
   g.dropWideRegs(scratch)
   dest = res
@@ -5241,18 +5237,18 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     # RV32 Zbb requirement: refused by the `missingExts` guard above.
     g.ab.tree ClzA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
   of PopcountOp:
-    if g.md.arch == Rv32 and cekZbb in g.md.extensions:
+    # RV32 reaches here only under Zbb (row `exts`); ThumbM no longer
+    # claims the target (system.nim falls back to the generic formula).
+    if g.md.arch == Rv32:
       g.ab.tree CpopRv: (g.emReg res.r; g.emReg src)
     elif g.md.arch == Arm64 and
          not g.rb.isBoundFTmp(g.md.floatBridgeReg):
       g.emitPopcountNeon(res.r, src, bits, g.md.floatBridgeReg)
     else:
-      # The float bridge is busy (or this is a 32-bit target): use the same
-      # SWAR expansion as the C builtin, with scratch from the wide pool.
+      # A64 float bridge busy: SWAR expansion, as on the C builtin path.
       let scratch = g.takeWideRegs(2, "a popcount")
       if res.r != src: g.movReg(res.r, src)
-      g.emitPopcountSw(res.r, scratch[0], scratch[1],
-                       (if g.md.arch == Arm64: bits else: 32))
+      g.emitPopcountSw(res.r, scratch[0], scratch[1], bits)
       g.dropWideRegs(scratch)
   of RbitOp:
     g.ab.tree RbitA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)

@@ -974,14 +974,16 @@ proc arkhamTests(arch = (when defined(macosx): "arm64" else: "x64");
     inc total
     let stem = file[0 ..< file.len - ".c.nif".len]
     let known = name in arkhamKnownUnsupported
+    let extArgs = if name == "popcount_intrinsic" and arch == "x64":
+                    " --cpuExtension:popcnt" else: ""
     let asmNif = workDir / (name & ".asm.nif")
     let exe = workDir / (name & ".out")
     template tolerate(what, output: string) =
       ## A failure of a known-unsupported test is expected; anything else is fatal.
       if known: inc skipped; continue
       quit "FAILURE " & what & " " & file & "\n" & output
-    let (ao, ac) = execCmdEx(quoteShell(arkham) & " -a:" & arch & " -o:" &
-                             quoteShell(asmNif) & " " & quoteShell(file))
+    let (ao, ac) = execCmdEx(quoteShell(arkham) & " -a:" & arch & extArgs &
+                             " -o:" & quoteShell(asmNif) & " " & quoteShell(file))
     if ac != 0: tolerate("arkham (codegen)", ao)
     let (no, nc) = execCmdEx(quoteShell(nifasm) & " -o:" & quoteShell(exe) & " " &
                              quoteShell(asmNif))
@@ -1157,10 +1159,12 @@ proc arkhamStressTests(arch: string; runner = ""; skip: seq[string] = @[];
     let stem = file[0 ..< file.len - ".c.nif".len]
     let asmNif = workDir / (name & ".stress.nif")
     let exe = workDir / (name & ".stress.out")
+    let extArgs = if name == "popcount_intrinsic" and arch == "x64":
+                    " --cpuExtension:popcnt" else: ""
     var failed = ""
     block run:
-      let (ao, ac) = execCmdEx(quoteShell(arkham) & " -a:" & arch & " -o:" &
-                               quoteShell(asmNif) & " " & quoteShell(file))
+      let (ao, ac) = execCmdEx(quoteShell(arkham) & " -a:" & arch & extArgs &
+                               " -o:" & quoteShell(asmNif) & " " & quoteShell(file))
       if ac != 0:
         failed = "codegen: " & ao.splitLines[^2 .. ^1].join(" ").strip; break run
       let (no, nc) = execCmdEx(quoteShell(nifasm) & " -o:" & quoteShell(exe) &
@@ -2060,8 +2064,10 @@ proc rv32CodegenTests() =
     inc native
     let asmNif = "tests" / "native" / "arkham_rv32" / (base & ".asm.nif")
     let elf = "tests" / "native" / "arkham_rv32" / (base & ".elf")
+    let extArgs = if base == "popcount_intrinsic": " --cpuExtension:zbb" else: ""
     let (ao, ac) = execCmdEx(quoteShell(arkhamExe) &
-      " --os:embedded --cpu:riscv32 -o:" & quoteShell(asmNif) & " " & quoteShell(file))
+      " --os:embedded --cpu:riscv32" & extArgs &
+      " -o:" & quoteShell(asmNif) & " " & quoteShell(file))
     if ac != 0: quit "FAILURE (RV32 native codegen) " & base & "\n" & ao
     let (no, nc) = execCmdEx(quoteShell(nifasmExe) & " -o:" & quoteShell(elf) &
                              " " & quoteShell(asmNif))

@@ -3,11 +3,15 @@
 # C compiler defines seem to not be defined yet:
 const useBuiltins = not defined(noIntrinsicsBitOpts)
 # The native backend (`nimony n`) has no C compiler to hand a `__builtin_*` to:
-# it takes the portable `Popcount` intrinsic row instead, which arkham lowers on
-# every target it supports.
-const useNativeIntrinsic = defined(nimNativeBackend) and useBuiltins
+# it takes the portable `Popcount` intrinsic where the target has the
+# instruction (A64 baseline; x86 POPCNT and RV32 Zbb via the `popcnt`/`zbb`
+# defines `--cpuExtension:`/preset projection asserts), else the generic
+# formula below.
+const useNativeIntrinsic = defined(nimNativeBackend) and useBuiltins and
+                           (defined(arm64) or defined(popcnt) or defined(zbb))
 const useGCC_builtins = (defined(gcc) or defined(llvm_gcc) or
-                         defined(clang)) and useBuiltins and not useNativeIntrinsic
+                         defined(clang)) and useBuiltins and
+                        not defined(nimNativeBackend)
 const useICC_builtins = defined(icc) and useBuiltins
 const useVCC_builtins = defined(vcc) and useBuiltins
 const arch64 = true # sizeof(int) == 8
