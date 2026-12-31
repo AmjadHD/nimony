@@ -5539,6 +5539,41 @@ proc emitFloatInstr(g: var CodeGen; c: Cursor; op: IntrinsicOp; dest: var Locati
       g.emFReg dest.f
       g.ab.intLit mode
 
+proc emitPopcountSwX64(g: var CodeGen; dst, tmp, mask: Reg; wide: bool) =
+  ## `dst = popcount(dst)` with the classic SWAR sequence (the risc twin is
+  ## `emitPopcountSw`). Baseline psABI has no POPCNT, so the portable
+  ## `Popcount` row expands here when `cePopcnt` was not asserted; `tmp` and
+  ## `mask` are caller-picked staging scratch.
+  let m1 = if wide: 0x5555555555555555'i64 else: 0x55555555'i64
+  let m2 = if wide: 0x3333333333333333'i64 else: 0x33333333'i64
+  let m3 = if wide: 0x0F0F0F0F0F0F0F0F'i64 else: 0x0F0F0F0F'i64
+  let m4 = if wide: 0x0101010101010101'i64 else: 0x01010101'i64
+  g.movReg(tmp, dst)
+  g.binImm(ShrX64, tmp, 1)
+  g.ab.tree MovX64: (g.emReg mask; g.ab.intLit m1)
+  g.binReg(AndX64, tmp, mask)
+  g.binReg(SubX64, dst, tmp)
+  g.movReg(tmp, dst)
+  g.binImm(ShrX64, tmp, 2)
+  g.ab.tree MovX64: (g.emReg mask; g.ab.intLit m2)
+  g.binReg(AndX64, tmp, mask)
+  g.binReg(AndX64, dst, mask)
+  g.binReg(AddX64, dst, tmp)
+  g.movReg(tmp, dst)
+  g.binImm(ShrX64, tmp, 4)
+  g.binReg(AddX64, dst, tmp)
+  g.ab.tree MovX64: (g.emReg mask; g.ab.intLit m3)
+  g.binReg(AndX64, dst, mask)
+  g.ab.tree MovX64: (g.emReg mask; g.ab.intLit m4)
+  g.binReg(ImulX64, dst, mask)
+  if not wide:
+    # The multiply is 64-bit here; the 32-bit SWAR product is its low word,
+    # so mask before the final shift or the high product bits leak into the
+    # result (the shift is 24, not 56).
+    g.ab.tree MovX64: (g.emReg mask; g.ab.intLit 0xFFFFFFFF'i64)
+    g.binReg(AndX64, dst, mask)
+  g.binImm(ShrX64, dst, if wide: 56 else: 24)
+
 proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   ## FUSED `(instr SYM X*)`: allocInstr's operand/result placement decided
   ## inline; each evaluated operand's resolved Location is written to the
@@ -5622,6 +5657,65 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
       raiseAssert "arkham x64n: intrinsic result is not in a register"
     if dest.isTemp and not g.rb.isBoundTemp(dest.r): g.bindTemp(dest.r, dest.typ)
     g.emitIntrinsicOps(tgt.op, tgt.argBits, dest.r, dest.r, 0)
+    return
+  if tgt.op == PopcountOp and cePopcnt notin g.md.extensions:
+    # Portable Popcount at baseline psABI: POPCNT is SSE4.2, so expand SWAR.
+    # (Pinned PopcntOp never reaches here — the `exts` guard refused it.)
+    case dest.kind
+    of NeedsReg, RegOrImm: dest = g.takeInstrReg(dest.typ)
+    of Undef: dest = g.takeInstrReg(ScalarSlot)
+    else: discard
+    if dest.kind != InReg:
+      raiseAssert "arkham x64n: intrinsic result is not in a register"
+    if dest.isTemp and not g.rb.isBoundTemp(dest.r):
+      # Bound i64, not the i32 result type: the SWAR runs in 64-bit staging
+      # regs and the final mov into an i32 name is the narrowing the typed
+      # checker refuses. The caller's sized store to the i32 home admits a
+      # 64-bit register (`sizedMemReg` in movTypeOk).
+      g.bindTemp(dest.r, AsmSlot(cls: AInt, size: 8, align: 8))
+    var d = regOrImm(ScalarSlot)
+    g.emitValue(argCurs[0], d)
+    g.plan.planAtEmitTime(cursorToPosition(g.buf[], argCurs[0]), d)
+    # The SWAR runs in 64-bit staging regs: the result reg is i32-bound (the
+    # row's return type), which neither the operand literal nor the mask
+    # constants fit. `val` carries the operand, `tmp`/`mask` are its scratch.
+    let val = g.pickStagingScratch(avoid = dest.r)
+    if val == NoReg:
+      raiseAssert "arkham x64n: no value register for a baseline popcount" &
+                  " in proc " & g.curProcName & g.stagingCensus(dest.r)
+    g.plan.seal val
+    g.bindTemp(val, AsmSlot(cls: AInt, size: 8, align: 8))
+    g.stagingNote(val, "a baseline popcount")
+    if d.kind == InReg:
+      if d.r != val: g.movReg(val, d.r)
+    else:
+      g.place(d, val)
+    let tmp = g.pickStagingScratch(avoid = dest.r)
+    if tmp == NoReg:
+      raiseAssert "arkham x64n: no scratch register for a baseline popcount" &
+                  " in proc " & g.curProcName & g.stagingCensus(dest.r)
+    g.plan.seal tmp
+    g.bindTemp(tmp, AsmSlot(cls: AInt, size: 8, align: 8))
+    g.stagingNote(tmp, "a baseline popcount")
+    let mask = g.pickStagingScratch(avoid = dest.r)
+    if mask == NoReg:
+      raiseAssert "arkham x64n: no mask register for a baseline popcount" &
+                  " in proc " & g.curProcName & g.stagingCensus(dest.r)
+    g.plan.seal mask
+    g.bindTemp(mask, AsmSlot(cls: AInt, size: 8, align: 8))
+    g.stagingNote(mask, "a baseline popcount")
+    g.emitPopcountSwX64(val, tmp, mask, tgt.argBits notin [8, 16, 32])
+    if dest.isTemp:
+      g.movReg(dest.r, val)
+    else:
+      # Named i32 home: reg-to-reg narrowing is refused, so zero the home
+      # (imm0 fits) and add the count in.
+      g.ab.tree MovX64: (g.emReg dest.r; g.ab.intLit 0)
+      g.binReg(AddX64, dest.r, val)
+    g.giveBack val
+    g.giveBack tmp
+    g.giveBack mask
+    if d.kind == InReg and d.r != dest.r: g.giveBack d.r
     return
   # Seal what the LOWERING claims, before anything is picked. `takeInstrReg`'s
   # staging fallback draws from `StagingCandidates`, and RAX sits second there — so

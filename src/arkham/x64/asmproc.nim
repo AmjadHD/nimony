@@ -692,6 +692,10 @@ proc asmInstr*(g: var CodeGen; destC: Cursor; dst: Reg; c: Cursor) =
   let missing = missingExts(g.md, row)
   if missing != {}:
     lengError c, missingExtsError(tgt.op, missing), g.asmInfo
+  if tgt.op == PopcountOp and cePopcnt notin g.md.extensions:
+    lengError c, "`Popcount` has no single instruction without POPCNT on " &
+              "x86-64, and `.assembler` will not expand one row into a " &
+              "sequence; use it outside an `.assembler` proc", g.asmInfo
   g.asmApplyFlags(tgt.op, c)          # value rows clobber flags too (`rol`, `bsf`)
   if row.isFlagRead:
     # The rule of §6, at its one enforcement point: a flag has no register behind
