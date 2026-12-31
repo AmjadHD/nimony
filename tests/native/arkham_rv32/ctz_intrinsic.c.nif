@@ -1,0 +1,47 @@
+(.nif27)
+(stmts
+ (proc :ctz32.0
+  (params
+   (param :x.0 .
+    (u 32)))
+  (i 32)
+  (pragmas
+   (intrinsic "Ctz"))
+  (stmts .))
+ (proc :ctz64.0
+  (params
+   (param :x.0 .
+    (u 64)))
+  (i 32)
+  (pragmas
+   (intrinsic "Ctz"))
+  (stmts .))
+ (proc :main.0
+  (params)
+  (i 32)
+  (pragmas
+   (exportc "main"))
+  (stmts
+   (ret
+    (add
+     (i 32)
+     (add
+      (i 32)
+      (add
+       (i 32)
+       (instr ctz32.0
+        (suf 305419896 "u32"))
+       (instr ctz32.0
+        (suf 2147483648 "u32")))
+      (instr ctz32.0
+       (suf 0 "u32")))
+     (add
+      (i 32)
+      (add
+       (i 32)
+       (instr ctz64.0
+        (suf 305419896 "u64"))
+       (instr ctz64.0
+        (suf 1152921504606846976 "u64")))
+      (instr ctz64.0
+       (suf 0 "u64"))))))))

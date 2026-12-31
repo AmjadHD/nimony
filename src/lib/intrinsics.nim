@@ -499,6 +499,10 @@ type
   IntrinsicRow* = object
     cls*: IntrinsicClass
     targets*: set[TargetArch]  ## where the opcode exists at all
+    exts*: set[CpuExtension]   ## extensions the lowering requires on targets
+                               ## whose CPU row lists them (`{}` = ungated);
+                               ## enforced beside the `targets` check in the
+                               ## emitters (`missingExts` in machinedesc.nim)
     arity*: int                     ## number of *source* operands (= params)
     params*: array[MaxOperands, PatKind]
     roles*: array[MaxOperands, OperandRole]
@@ -703,22 +707,26 @@ const
     # ── portable ───────────────────────────────────────────────────────────
     # `Ctz`/`Clz`/`Popcount` count bits, so the result is an `int32` on every
     # target regardless of the operand width — matching `__builtin_ctz` and
-    # nimony's `countTrailingZeroBits` family.
-    IntrinsicRow(cls: icPortable, targets: {X64, A64}, arity: 1,
+    # nimony's `countTrailingZeroBits` family. RV32 claims `Ctz`/`Clz` too:
+    # the emitter uses the Zbb instruction when asserted and expands SWAR
+    # at baseline (portable rows expand; only pinned rows gate).
+    IntrinsicRow(cls: icPortable, targets: {X64, A64, Rv32}, arity: 1,
                  params: Un, roles: AllIn, ret: ptInt32,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    IntrinsicRow(cls: icPortable, targets: {X64, A64}, arity: 1,
+    IntrinsicRow(cls: icPortable, targets: {X64, A64, Rv32}, arity: 1,
                  params: Un, roles: AllIn, ret: ptInt32,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    # `Popcount` lowers to SSE4.2 `POPCNT` on x86-64, AdvSIMD `vpopcnt` on AArch64,
+    # `Popcount` lowers to POPCNT on x86-64, AdvSIMD `vpopcnt` on AArch64,
     # and a SWAR expansion on Cortex-M/RV32. RV32 selects the Zbb `cpop`
     # instruction when the feature is enabled and keeps the expansion otherwise;
     # 64-bit operands on the 32-bit targets are counted a word at a time.
     IntrinsicRow(cls: icPortable, targets: {X64, A64, ThumbM, Rv32}, arity: 1,
                  params: Un, roles: AllIn, ret: ptInt32,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    # A byte swap preserves the width, so `W` appears on both sides.
-    IntrinsicRow(cls: icPortable, targets: {X64, A64}, arity: 1,
+    # A byte swap preserves the width, so `W` appears on both sides. RV32
+    # claims it too: `rev.b` under Zbb, a shift sequence at baseline
+    # (a 16-bit swap is the 32-bit swap + shift either way).
+    IntrinsicRow(cls: icPortable, targets: {X64, A64, Rv32}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {16'u8, 32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
 
@@ -757,14 +765,15 @@ const
                  widths: {8'u8, 16'u8, 32'u8, 64'u8}, tie: 0, effects: {efPure}, uses: {}, defs: {}),
 
     # ── AArch64 ────────────────────────────────────────────────────────────
-    # Three-address, so no tie. `clz(rbit(x))` is the a64 `Ctz`.
-    IntrinsicRow(cls: icPinned, targets: {A64}, arity: 1,
+    # Three-address, so no tie. `clz(rbit(x))` is the a64 `Ctz`. RV32 claims
+    # `clz` and `rev` gated on Zbb (32-bit only there); `rbit` stays A64-only.
+    IntrinsicRow(cls: icPinned, targets: {A64, Rv32}, exts: {ceZbb}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
     IntrinsicRow(cls: icPinned, targets: {A64}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
-    IntrinsicRow(cls: icPinned, targets: {A64}, arity: 1,
+    IntrinsicRow(cls: icPinned, targets: {A64, Rv32}, exts: {ceZbb}, arity: 1,
                  params: Un, roles: AllIn, ret: ptAnyIntW,
                  widths: {32'u8, 64'u8}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
 

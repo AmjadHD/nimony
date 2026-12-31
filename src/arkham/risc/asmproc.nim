@@ -741,6 +741,9 @@ proc asmInstr*(g: var CodeGen; destC: Cursor; dst: Reg; c: Cursor) =
     lengError c, "`" & IntrinsicNames[tgt.op] & "` has no " &
               g.md.targetName & " lowering; an " &
               "`.assembler` proc has no fallback path", g.asmInfo
+  let missing = missingExts(g.md, row)
+  if missing != {}:
+    lengError c, missingExtsError(tgt.op, missing), g.asmInfo
   if row.isFlagRead:
     lengError c, "`" & IntrinsicNames[tgt.op] & "()` is a flag, not a value; " &
               "it can only be an `if` condition", g.asmInfo
@@ -780,14 +783,28 @@ proc asmInstr*(g: var CodeGen; destC: Cursor; dst: Reg; c: Cursor) =
   of RbitOp:
     g.ab.tree RbitA64: (g.emReg dst; g.emReg src; g.ab.intLit bits)
   of CtzOp:
-    # Two instructions for one row, and the one place this mode emits more than
-    # one: Arm has no count-trailing-zeros, `rbit` + `clz` IS it, and both write
-    # the destination the user named. Nothing is materialised and no register the
-    # body did not declare is touched, which is the property that matters.
-    g.ab.tree RbitA64: (g.emReg dst; g.emReg src; g.ab.intLit bits)
-    g.ab.tree ClzA64: (g.emReg dst; g.emReg dst; g.ab.intLit bits)
+    if g.md.arch == Rv32:
+      # One instruction under Zbb (the `exts` guard above refused RV32
+      # without it); the assembler contract is kept either way.
+      g.ab.tree CtzRv: (g.emReg dst; g.emReg src)
+    else:
+      # Two instructions for one row, and the one place this mode emits more
+      # than one: Arm has no count-trailing-zeros, `rbit` + `clz` IS it, and
+      # both write the destination the user named. Nothing is materialised
+      # and no register the body did not declare is touched, which is the
+      # property that matters.
+      g.ab.tree RbitA64: (g.emReg dst; g.emReg src; g.ab.intLit bits)
+      g.ab.tree ClzA64: (g.emReg dst; g.emReg dst; g.ab.intLit bits)
   of RevOp, BswapOp:
-    g.ab.tree RevA64: (g.emReg dst; g.emReg src; g.ab.intLit bits)
+    if g.md.arch == Rv32:
+      if tgt.op == RevOp and bits == 64:
+        lengError c, "`rev` on RV32 is 32-bit only; guard the portable " &
+                      "`bswap` instead", g.asmInfo
+      g.ab.tree RevRv: (g.emReg dst; g.emReg src; g.ab.intLit 32)
+      if tgt.argBits == 16:
+        g.binImm(LsrA64, dst, 16)
+    else:
+      g.ab.tree RevA64: (g.emReg dst; g.emReg src; g.ab.intLit bits)
   else:
     lengError c, "`" & IntrinsicNames[tgt.op] & "` has no `.assembler` lowering " &
               "on this target yet", g.asmInfo

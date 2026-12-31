@@ -949,6 +949,24 @@ proc emitPopcountNeon(g: var CodeGen; dst, src: Reg; bits: int; f: FReg) =
     g.emFReg(f, 64)
   g.fmovToGpr(dst, f, bits)
 
+proc emitBswap32Sw(g: var CodeGen; dst, tmp, mask: Reg) =
+  ## `dst = bswap32(dst)` without Zbb: swap neighbouring bytes, then halves.
+  ## `tmp` and `mask` are clobbered.
+  g.binImm3(LsrA64, tmp, dst, 8)
+  g.movImm(mask, 0x00FF00FF'i64)
+  g.binReg3(AndA64, tmp, tmp, mask)
+  g.binImm3(LslA64, dst, dst, 8)
+  g.movImm(mask, 0xFF00FF00'i64)
+  g.binReg3(AndA64, dst, dst, mask)
+  g.binReg3(OrrA64, dst, dst, tmp)
+  g.binImm3(LsrA64, tmp, dst, 16)
+  g.movImm(mask, 0x0000FFFF'i64)
+  g.binReg3(AndA64, tmp, tmp, mask)
+  g.binImm3(LslA64, dst, dst, 16)
+  g.movImm(mask, 0xFFFF0000'i64)
+  g.binReg3(AndA64, dst, dst, mask)
+  g.binReg3(OrrA64, dst, dst, tmp)
+
 proc emitClz32Sw(g: var CodeGen; dst, scratch, mask: Reg) =
   ## `dst = clz32(dst)` without Zbb. Smear every bit below the highest set bit
   ## down to bit 0, invert the word, and count the zeroes that are now ones.
@@ -1024,14 +1042,29 @@ proc emitCtz32(g: var CodeGen; dst, scratch, mask: Reg) =
   ## lowest set bit and subtract its leading-zero count from 31: that is the
   ## number of trailing zeroes. The baseline reuses `emitClz32Sw`.
   if g.md.arch == Rv32:
-    g.movReg(scratch, dst)
-    g.emNeg(scratch)
-    g.binReg3(AndA64, dst, dst, scratch)
     if ceZbb in g.md.extensions:
+      g.movReg(scratch, dst)
+      g.emNeg(scratch)
+      g.binReg3(AndA64, dst, dst, scratch)
       g.ab.tree ClzA64: (g.emReg dst; g.emReg dst; g.ab.intLit 32)
+      g.binImm(EorA64, dst, 31)
     else:
+      # Zero: the isolated bit is 0 and clz(0) xor 31 would be 63. The Zbb
+      # and AArch64 instructions define ctz(0) as the operand width, so the
+      # portable SWAR form does too.
+      let lNonZero = g.freshLabel()
+      let lDone = g.freshLabel()
+      g.ab.tree CmpA64: (g.emReg dst; g.ab.intLit 0)
+      g.emBr(BneA64, lNonZero)
+      g.binImm(AddA64, dst, 32)
+      g.emBr(BA64, lDone)
+      g.emLab(lNonZero)
+      g.movReg(scratch, dst)
+      g.emNeg(scratch)
+      g.binReg3(AndA64, dst, dst, scratch)
       g.emitClz32Sw(dst, scratch, mask)
-    g.binImm(EorA64, dst, 31)
+      g.binImm(EorA64, dst, 31)
+      g.emLab(lDone)
   else:
     g.ab.tree RbitA64: (g.emReg dst; g.emReg dst; g.ab.intLit 32)
     g.ab.tree ClzA64: (g.emReg dst; g.emReg dst; g.ab.intLit 32)
@@ -5007,6 +5040,148 @@ proc emitWidePopcount(g: var CodeGen; c: Cursor; arg: Cursor;
   g.dropWideRegs(scratch)
   dest = res
 
+proc emitWideClz(g: var CodeGen; c: Cursor; arg: Cursor;
+                 dest: var Location) =
+  ## `Clz` of a 64-bit operand on a 32-bit target: two words in memory,
+  ## counted a word at a time (the Zbb row is 32-bit only). The result is
+  ## `clz(hi)` when the high word is nonzero, else `32 + clz(lo)` (64 for
+  ## a zero operand, matching the A64 form). Under Zbb the words use the
+  ## instruction (branchless select on a mask from the high word); at
+  ## baseline each word takes the SWAR expansion (branch diamond, as in
+  ## the `__builtin_clz` lowering this replaces).
+  case dest.kind
+  of NeedsReg, RegOrImm: dest = g.takeInstrReg(dest.typ, false)
+  of Undef: dest = g.takeInstrReg(ScalarSlot, false)
+  of InReg: discard
+  else:
+    lengError c, "`Clz` cannot produce directly into " & $dest.kind,
+              lengInfo(c)
+  let res = dest
+  let sealedHere = res.kind == InReg and not res.isTemp and
+                   not g.plan.isSealed(res.r)
+  if sealedHere: g.plan.seal {res.r}
+  let wide = g.wideValueSlot(arg)
+  if sealedHere: g.plan.unseal {res.r}
+  if res.isTemp and not g.rb.isBoundTemp(res.r):
+    g.bindTemp(res.r, res.typ)
+  let scratch = g.takeWideRegs(3, "a 64-bit clz")
+  let hi = scratch[0]
+  let tmp = scratch[1]
+  let mask = scratch[2]
+  g.wideLoad(res.r, wide, 0)
+  g.wideLoad(hi, wide, 1)
+  if ceZbb in g.md.extensions:
+    g.movReg(mask, hi)
+    g.emNeg(mask)
+    g.binReg3(OrrA64, mask, mask, hi)
+    g.binImm(AsrA64, mask, 31)
+    g.ab.tree ClzRv: (g.emReg tmp; g.emReg res.r; g.ab.intLit 32)
+    g.ab.tree ClzRv: (g.emReg hi; g.emReg hi; g.ab.intLit 32)
+    g.binImm3(AddA64, res.r, tmp, 32)
+    g.binReg3(AndA64, hi, hi, mask)
+    g.binImm3(EorA64, mask, mask, -1)
+    g.binReg3(AndA64, res.r, res.r, mask)
+    g.binReg3(OrrA64, res.r, res.r, hi)
+  else:
+    let lHighZero = g.freshLabel()
+    let lDone = g.freshLabel()
+    g.ab.tree CmpA64: (g.emReg hi; g.ab.intLit 0)
+    g.emBr(BeqA64, lHighZero)
+    g.movReg(res.r, hi)
+    g.emitClz32Sw(res.r, tmp, mask)
+    g.emBr(BA64, lDone)
+    g.emLab(lHighZero)
+    g.emitClz32Sw(res.r, tmp, mask)
+    g.binImm(AddA64, res.r, 32)
+    g.emLab(lDone)
+  g.dropWideRegs(scratch)
+  dest = res
+
+proc emitWideCtz(g: var CodeGen; c: Cursor; arg: Cursor;
+                 dest: var Location) =
+  ## `Ctz` of a 64-bit operand on a 32-bit target: `ctz(lo)` when the low
+  ## word is nonzero, else `32 + ctz(hi)` (64 for a zero operand). The
+  ## mirror of `emitWideClz`, masked/diamonded on the low word instead.
+  case dest.kind
+  of NeedsReg, RegOrImm: dest = g.takeInstrReg(dest.typ, false)
+  of Undef: dest = g.takeInstrReg(ScalarSlot, false)
+  of InReg: discard
+  else:
+    lengError c, "`Ctz` cannot produce directly into " & $dest.kind,
+              lengInfo(c)
+  let res = dest
+  let sealedHere = res.kind == InReg and not res.isTemp and
+                   not g.plan.isSealed(res.r)
+  if sealedHere: g.plan.seal {res.r}
+  let wide = g.wideValueSlot(arg)
+  if sealedHere: g.plan.unseal {res.r}
+  if res.isTemp and not g.rb.isBoundTemp(res.r):
+    g.bindTemp(res.r, res.typ)
+  let scratch = g.takeWideRegs(3, "a 64-bit ctz")
+  let hi = scratch[0]
+  let mask = scratch[1]
+  let tmp = scratch[2]
+  g.wideLoad(res.r, wide, 0)
+  g.wideLoad(hi, wide, 1)
+  if ceZbb in g.md.extensions:
+    g.movReg(mask, res.r)
+    g.emNeg(mask)
+    g.binReg3(OrrA64, mask, mask, res.r)
+    g.binImm(AsrA64, mask, 31)
+    g.ab.tree CtzRv: (g.emReg tmp; g.emReg hi)
+    g.binImm3(AddA64, hi, tmp, 32)
+    g.ab.tree CtzRv: (g.emReg res.r; g.emReg res.r)
+    g.binReg3(AndA64, res.r, res.r, mask)
+    g.binImm3(EorA64, mask, mask, -1)
+    g.binReg3(AndA64, hi, hi, mask)
+    g.binReg3(OrrA64, res.r, res.r, hi)
+  else:
+    let lHighZero = g.freshLabel()
+    let lDone = g.freshLabel()
+    g.ab.tree CmpA64: (g.emReg res.r; g.ab.intLit 0)
+    g.emBr(BeqA64, lHighZero)
+    g.emitCtz32(res.r, tmp, mask)
+    g.emBr(BA64, lDone)
+    g.emLab(lHighZero)
+    g.movReg(res.r, hi)
+    g.emitCtz32(res.r, tmp, mask)
+    g.binImm(AddA64, res.r, 32)
+    g.emLab(lDone)
+  g.dropWideRegs(scratch)
+  dest = res
+
+proc emitWideBswap(g: var CodeGen; c: Cursor; arg: Cursor;
+                   dest: var Location) =
+  ## `Bswap` of a 64-bit operand on a 32-bit target: load both words,
+  ## byte-swap each into the other's place, store back. The result is a
+  ## wide value, so it lands in dest's own slot (or a minted temp).
+  var target: WideRef
+  if dest.kind == NamedStack:
+    target = slotWide(dest.name)
+  else:
+    target = slotWide(g.mintWideSlot())
+    dest = namedStackLoc(target.name, WideSlot)
+  let wide = g.wideValueSlot(arg)
+  let scratch = g.takeWideRegs(4, "a 64-bit bswap")
+  let lo = scratch[0]
+  let hi = scratch[1]
+  let tmp = scratch[2]
+  let mask = scratch[3]
+  g.wideLoad(lo, wide, 0)
+  g.wideLoad(hi, wide, 1)
+  if ceZbb in g.md.extensions:
+    g.movReg(tmp, lo)
+    g.ab.tree RevRv: (g.emReg lo; g.emReg hi; g.ab.intLit 32)
+    g.ab.tree RevRv: (g.emReg hi; g.emReg tmp; g.ab.intLit 32)
+    g.wideStore(target, 0, lo)
+    g.wideStore(target, 1, hi)
+  else:
+    g.emitBswap32Sw(hi, tmp, mask)
+    g.emitBswap32Sw(lo, tmp, mask)
+    g.wideStore(target, 0, hi)
+    g.wideStore(target, 1, lo)
+  g.dropWideRegs(scratch)
+
 proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   ## FUSED a64 `(instr SYM X*)`: operand placement inline (pool → survivor,
   ## never a bridge — the atomics own x14/x15/x16); resolved operand Locations
@@ -5034,6 +5209,9 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
     lengError c, "`" & IntrinsicNames[tgt.op] & "` has no " &
               g.md.targetName & " lowering — " &
               "guard the call with a `when`"
+  let missing = missingExts(g.md, row)
+  if missing != {}:
+    lengError c, missingExtsError(tgt.op, missing)
   if tgt.op.isMemOp:
     g.emitMemInstr(c, tgt.op, dest)
     return
@@ -5122,6 +5300,17 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   if tgt.op == PopcountOp and wordBits() == 32 and tgt.argBits == 64:
     g.emitWidePopcount(c, argCurs[0], dest)
     return
+  if wordBits() == 32 and tgt.argBits == 64 and g.md.arch == Rv32:
+    # The Zbb bitop rows are 32-bit; a 64-bit operand is split word-at-a-time.
+    # (`Rev` pinned stays 32-bit only and is refused in the case below.)
+    case tgt.op
+    of ClzOp, ClzPinnedOp:
+      g.emitWideClz(c, argCurs[0], dest); return
+    of CtzOp:
+      g.emitWideCtz(c, argCurs[0], dest); return
+    of BswapOp:
+      g.emitWideBswap(c, argCurs[0], dest); return
+    else: discard
   # Resolve the result FIRST and seal it, so an operand pick cannot land on it.
   var res = Location(kind: Undef)
   if not row.isVoidResult:
@@ -5266,7 +5455,15 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   let bits = if tgt.argBits in [8, 16, 32]: 32 else: 64
   case tgt.op
   of ClzPinnedOp, ClzOp:
-    g.ab.tree ClzA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
+    if g.md.arch == Rv32 and ceZbb notin g.md.extensions:
+      # Portable Clz expands SWAR at baseline; pinned clz cannot reach here
+      # (the `exts` guard refused it without Zbb).
+      let scratch = g.takeWideRegs(2, "a clz")
+      if res.r != src: g.movReg(res.r, src)
+      g.emitClz32Sw(res.r, scratch[0], scratch[1])
+      g.dropWideRegs(scratch)
+    else:
+      g.ab.tree ClzA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
   of PopcountOp:
     if g.md.arch == Rv32 and ceZbb in g.md.extensions:
       g.ab.tree CpopRv: (g.emReg res.r; g.emReg src)
@@ -5284,12 +5481,40 @@ proc emitInstr*(g: var CodeGen; c: Cursor; dest: var Location) =
   of RbitOp:
     g.ab.tree RbitA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
   of CtzOp:
-    g.ab.tree RbitA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
-    g.ab.tree ClzA64: (g.emReg res.r; g.emReg res.r; g.ab.intLit bits)
+    if g.md.arch == Rv32:
+      if ceZbb in g.md.extensions:
+        g.ab.tree CtzRv: (g.emReg res.r; g.emReg src)
+      else:
+        let scratch = g.takeWideRegs(2, "a ctz")
+        if res.r != src: g.movReg(res.r, src)
+        g.emitCtz32(res.r, scratch[0], scratch[1])
+        g.dropWideRegs(scratch)
+    else:
+      g.ab.tree RbitA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
+      g.ab.tree ClzA64: (g.emReg res.r; g.emReg res.r; g.ab.intLit bits)
   of RevOp, BswapOp:
-    g.ab.tree RevA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
-    if tgt.argBits == 16:
-      g.binImm(LsrA64, res.r, 16)
+    if g.md.arch == Rv32 and ceZbb in g.md.extensions:
+      # Reached only under Zbb for Rev: the `exts` guard refused pinned rev
+      # without it; portable Bswap takes the same instruction.
+      if tgt.op == RevOp and bits == 64:
+        lengError c, "`rev` on RV32 is 32-bit only; guard the portable " &
+                      "`bswap` instead", lengInfo(c)
+      g.ab.tree RevRv: (g.emReg res.r; g.emReg src; g.ab.intLit 32)
+      if tgt.argBits == 16:
+        g.binImm(LsrA64, res.r, 16)
+    elif g.md.arch == Rv32:
+      # Portable Bswap at baseline: shift sequence. (Pinned Rev cannot reach
+      # here — the `exts` guard refused it without Zbb.)
+      let scratch = g.takeWideRegs(2, "a bswap")
+      if res.r != src: g.movReg(res.r, src)
+      g.emitBswap32Sw(res.r, scratch[0], scratch[1])
+      g.dropWideRegs(scratch)
+      if tgt.argBits == 16:
+        g.binImm(LsrA64, res.r, 16)
+    else:
+      g.ab.tree RevA64: (g.emReg res.r; g.emReg src; g.ab.intLit bits)
+      if tgt.argBits == 16:
+        g.binImm(LsrA64, res.r, 16)
   of RorOp, Mul3Op, UmulhOp:
     # The two-source AArch64 rows: three-address, so the destination needs no
     # copy of `a` first. A rotate exists at 32 and 64 bits only; the `w` forms
@@ -5757,8 +5982,23 @@ proc emitWideInto(g: var CodeGen; c0: Cursor; dst: WideRef) =
         g.wideFromNarrowExpr(dst, innerC, (c.exprKind != CastC) and signedSrc)
     of CallC: g.wideCallInto(c, dst)
     of AddrC, HaddrC, InstrC:
-      lengError c, "arkham cortex-m: `" & $c.exprKind &
-        "` producing a 64-bit value is not supported", lengInfo(c)
+      var isWideBswap = false
+      if c.exprKind == InstrC and wordBits() == 32 and g.md.arch == Rv32:
+        var fsym = NoSymId
+        var fc = c
+        fc.into:
+          fsym = fc.symId; skip fc
+          while fc.hasMore: skip fc
+        isWideBswap = instrTargetOf(g.prog, fsym).op == BswapOp
+      if isWideBswap:
+        # The one wide instr RV32 lowering we have: `rev.b` word pair under
+        # Zbb (the `exts` guard in emitInstr refuses it without). emitInstr's
+        # wide route writes the pair into this slot.
+        var dest = namedStackLoc(dst.name, WideSlot)
+        g.emitInstr(c, dest)
+      else:
+        lengError c, "arkham cortex-m: `" & $c.exprKind &
+          "` producing a 64-bit value is not supported", lengInfo(c)
     of EqC, NeqC, LtC, LeC, AndC, OrC, NotC:
       # A bool widened to 64 bits: emit the 0/1 and zero-extend it.
       g.wideFromNarrowExpr(dst, c, signed = false)

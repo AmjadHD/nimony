@@ -1,0 +1,59 @@
+(.nif27)
+(stmts
+ (proc :bs16.0
+  (params
+   (param :x.0 .
+    (u 16)))
+  (u 16)
+  (pragmas
+   (intrinsic "Bswap"))
+  (stmts .))
+ (proc :bs32.0
+  (params
+   (param :x.0 .
+    (u 32)))
+  (u 32)
+  (pragmas
+   (intrinsic "Bswap"))
+  (stmts .))
+ (proc :bs64.0
+  (params
+   (param :x.0 .
+    (u 64)))
+  (u 64)
+  (pragmas
+   (intrinsic "Bswap"))
+  (stmts .))
+ (proc :main.0
+  (params)
+  (i 32)
+  (pragmas
+   (exportc "main"))
+  (stmts
+   (var :a.0 .
+    (i 32)
+    (instr bs32.0
+     (suf 305419896 "u32")))
+   (var :b.0 .
+    (u 16)
+    (instr bs16.0
+     (suf 4660 "u16")))
+   (var :c.0 .
+    (u 64)
+    (instr bs64.0
+     (suf 72623859790382856 "u64")))
+   (ret
+    (add
+     (i 32)
+     (add
+      (i 32)
+      (shr
+       (i 32)a.0 24)
+      (shr
+       (i 32)
+       (cast
+        (i 32)b.0)8))
+     (cast
+      (i 32)
+      (shr
+       (i 64)c.0 56)))))))
