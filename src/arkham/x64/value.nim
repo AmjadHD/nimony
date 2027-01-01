@@ -2676,6 +2676,21 @@ proc emitBin*(g: var CodeGen; c: Cursor; dest: var Location) =
   if lhsLeaf and rhsLeaf and rhsMem and not lhsMem and commutativeExpr(ek):
     swap(lhsC, rhsC)
     swap(lhsMem, rhsMem)
+  # Computed op computed into a pinned dest (`v = (v & M) + ((v >> 2) & M)`):
+  # evaluate the RHS into a bound temp FIRST, then the lhs straight into dest
+  # and fold. The lhs-first order lands the lhs in its own temp and pays a
+  # `place` move of that temp into dest at the fold; rhs-first pays neither.
+  # The rhs temp is bound, so the lhs evaluation (which the temp pools and
+  # staging picks all stay off) cannot take it. Guards: not a shift (the count
+  # register ordering below assumes lhs first), not div/mod (fixed-register
+  # results), and the rhs must not be forced over dest itself — its evaluation
+  # runs while dest still holds a value the lhs may read.
+  let rhsFirst = pinned and not lhsLeaf and not rhsLeaf and not isShift and
+                 ek notin {DivC, ModC} and
+                 dest.r notin g.fixedRegsClobberedBy(rhsC)
+  var preRhs = dontCare
+  if rhsFirst:
+    g.emitValue(rhsC, preRhs)                            # rhs → a bound temp
   var lLoc: Location
   var lDeferred = false
   if lhsLeaf:
@@ -2700,6 +2715,8 @@ proc emitBin*(g: var CodeGen; c: Cursor; dest: var Location) =
        dest.r notin g.fixedRegsClobberedBy(rhsC) and
        not (varShift and dest.r == g.md.shiftCountReg):
       lLoc = dest                                        # compute lhs straight into dest
+    elif rhsFirst:
+      lLoc = dest                                        # rhs already sits in its temp
     g.emitValue(lhsC, lLoc)
   # The rhs may be FORCED to overwrite a fixed register — `div`/`idiv` take rax and
   # rdx, a variable shift takes cl. A live lhs sitting in such a register has to
@@ -2748,6 +2765,8 @@ proc emitBin*(g: var CodeGen; c: Cursor; dest: var Location) =
     rLoc = g.leafLoc(rhsC, dest, rhsMem,
                    not (pinned and (g.exprReadsReg(rhsC, dest.r) or
                                     dest.r in g.fixedRegsClobberedBy(rhsC))), rDeferred)
+  elif rhsFirst:
+    rLoc = preRhs                                        # evaluated before the lhs
   else:
     g.emitValue(rhsC, rLoc)                              # computed rhs → a bound temp
 
