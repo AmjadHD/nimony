@@ -102,11 +102,13 @@ proc fcvtI2F*(g: var CodeGen; d: FReg; s: Reg; bits: int) =         # cvtsi2ss/s
   let op = if bits == 32: Cvtsi2ssX64 else: Cvtsi2sdX64
   g.ab.tree op: g.emFReg d; g.emReg s
 
-proc fcvtF2I*(g: var CodeGen; d: Reg; s: FReg; bits: int) =         # cvttss2si/sd2si gpr ← xmm
+proc fcvtF2I*(g: var CodeGen; d: Reg; s: FReg; bits: int) =
+  g.rb.bumpGen(d)         # cvttss2si/sd2si gpr ← xmm
   let op = if bits == 32: Cvttss2siX64 else: Cvttsd2siX64
   g.ab.tree op: g.emReg d; g.emFReg s
 
 proc movImm*(g: var CodeGen; d: Reg; v: int64) =
+  g.rb.bumpGen(d)
   ## THE immediate→reg move, and `movReg`'s sibling in the one respect that
   ## matters: where the value and the destination's declared type disagree, the
   ## move is a REINTERPRETATION and has to say so with a `(cast …)`.
@@ -148,6 +150,7 @@ proc movReg*(g: var CodeGen; d, s: Reg) =
   ## `emitCast`'s pre-retype and `restoreBindings` — and this does not paper over
   ## those: they decide what the binding says, this only spells the move honestly.)
   if d == s: return
+  g.rb.bumpGen(d)
   let dt = g.bindTypeOf(d)
   if not cursorIsNil(dt):
     let st = g.bindTypeOf(s)
@@ -158,8 +161,23 @@ proc movReg*(g: var CodeGen; d, s: Reg) =
         g.ab.tree CastX: (g.genTypeBody(dtc); g.emReg s)
       return
   g.ab.tree MovX64: g.emReg d; g.emReg s
+  # Record a copy fact for a later `place`: named ends, equal bound type (the
+  # cast path returned already), no fixed-role registers.
+  let dstSym = g.rb.boundName(d)
+  let srcSym = g.rb.boundName(s)
+  if dstSym != NoSymId and srcSym != NoSymId and dstSym != srcSym and
+     not cursorIsNil(g.bindTypeOf(d)) and not cursorIsNil(g.bindTypeOf(s)) and
+     not g.rb.isBoundTemp(d) and not g.rb.isBoundTemp(s) and
+     (g.md.intRetReg == NoReg or (d != g.md.intRetReg and s != g.md.intRetReg)) and
+     (g.md.divRemReg == NoReg or (d != g.md.divRemReg and s != g.md.divRemReg)) and
+     (g.md.shiftCountReg == NoReg or
+      (d != g.md.shiftCountReg and s != g.md.shiftCountReg)):
+    g.rb.noteCopy(d, CopyFact(src: s, dstSym: dstSym, srcSym: srcSym,
+                              genDst: g.rb.genOf(d), genSrc: g.rb.genOf(s),
+                              stamp: g.ab.tokenLen))
 
 proc binReg*(g: var CodeGen; op: X64Inst; d, s: Reg) =      # d op= s
+  if op notin {TestX64, CmpX64}: g.rb.bumpGen(d)   # test/cmp only read
   g.ab.tree op: g.emReg d; g.emReg s
 
 proc imulleaOk*(g: CodeGen; v: int64): bool {.inline.} =
@@ -169,6 +187,7 @@ proc imulleaOk*(g: CodeGen; v: int64): bool {.inline.} =
   v in [3'i64, 5, 9] and g.noFoldPos < 0
 
 proc emitImullea*(g: var CodeGen; d, s: Reg; v: int64) =
+  g.rb.bumpGen(d)
   ## `d = s * v` for v in {3, 5, 9}: one 1-cycle `lea` instead of a 3-cycle `imul`,
   ## and — being three-operand — no `mov d, s` first when the factor sits elsewhere.
   ## A row of its own rather than `(lea d (at s s))`, which nifasm rightly rejects
@@ -176,6 +195,7 @@ proc emitImullea*(g: var CodeGen; d, s: Reg; v: int64) =
   g.ab.tree ImulleaX64: (g.emReg d; g.emReg s; g.ab.intLit v)
 
 proc binImm*(g: var CodeGen; op: X64Inst; d: Reg; v: int64) =  # d op= imm
+  if op != CmpX64: g.rb.bumpGen(d)   # cmp only reads
   ## `imul r, 2^k` is a shift: hexer lowers `p + i*sizeof(T)` to a runtime
   ## multiply even after `sizeof` folds to 4/8, and GCC turns that into
   ## `shl` / a SIB scale. Catching it here covers both the canonical and
@@ -211,6 +231,7 @@ proc extendTo*(g: var CodeGen; dest: Reg; width: int; signed: bool) =
   ## kept only for the widths x86 has no extension form for — nothing emits those
   ## today, but the fallback keeps the helper total.
   if width <= 0 or width >= 64: return
+  g.rb.bumpGen(dest)
   if width in [8, 16, 32]:
     g.ab.tree (if signed: MovsxX64 else: MovzxX64):
       g.emReg dest; g.emReg dest; g.ab.intLit int64(width)
@@ -228,10 +249,12 @@ proc cmpZero*(g: var CodeGen; r: Reg) =
 proc nonZeroTo01*(g: var CodeGen; r: Reg) =
   ## `r = ord(r != 0)`: what a conversion to `bool` makes of the value.
   g.cmpZero r
+  g.rb.bumpGen(r)
   g.ab.tree SetneX64: g.emReg r
   g.binImm(AndX64, r, 1)                      # `setne` writes the low byte only
 
 proc emGlobalAddr*(g: var CodeGen; dest: Reg; name: SymId) =
+  g.rb.bumpGen(dest)
   ## `dest ← &global` — RIP-relative `lea` (nifasm resolves the gvar to a
   ## `.bss`/`.data` address). An importc/exportc gvar is referenced by its bare C name
   ## (cross-module linkage).
@@ -644,6 +667,7 @@ proc storePartialThroughPtr*(g: var CodeGen; p, src: Reg; base, nbytes: int) =
   if scratch != NoReg: g.giveBack scratch
 
 proc placeImm*(g: var CodeGen; dest: Reg; loc: Location) =
+  g.rb.bumpGen(dest)
   ## `mov dest, <imm>` — emits `(mov dest (nil))` for a nil so the register binds to
   ## the `(nil)` type, else the ordinary `movImm`.
   if isNilImm(loc):
@@ -706,6 +730,7 @@ proc genAtomicLoopRmw*(g: var CodeGen; dst, pReg, work: Reg; val: Location;
 
 proc emitIntrinsicOps*(g: var CodeGen; op: IntrinsicOp; argBits: int;
                       dst, src0: Reg; rotCount: int64) =
+  g.rb.bumpGen(dst)
   ## Emit one intrinsic row's instruction(s) on ALREADY-PLACED operands. Shared by
   ## the allocator-driven path (`emitInstr`, which reads the placement out of
   ## `plan.locs`) and the `.assembler` path (`genAsmProc`, where the placement is
@@ -845,7 +870,7 @@ proc emitInoutInstr*(g: var CodeGen; c: Cursor; op: IntrinsicOp;
                 "`var` argument naming a local", lengInfo(d)
     let loc = g.plan.locationOfSym(sym.symId, cursorToPosition(g.buf[], sym))
     case loc.kind
-    of InReg: g.emReg loc.r
+    of InReg: (g.rb.bumpGen(loc.r); g.emReg loc.r)
     of NamedStack: g.emStackMem(loc.name)
     else:
       lengError d, "the destination of `" & IntrinsicNames[op] & "` has no " &

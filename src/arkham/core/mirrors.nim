@@ -18,6 +18,7 @@ import std / envvars
 import std / [tables, sets, os]
 
 import nifcore
+import "../../nifasm/core" / [tags, decls]
 import asmslots, machinedesc, planner
 import asmbuf, regbind, context
 
@@ -96,6 +97,51 @@ proc mayMirror(g: CodeGen; name: SymId): bool =
   ## same question is how that mechanism's parallel-copy hazard would come back.
   name != NoSymId and not forwardingOff and
   name notin g.plan.aliasable and g.plan.callerSaveActive.len == 0
+
+# ── register-copy facts: the stress verifier ────────────────────────────────
+# Production validation is the per-register write generations in `RegBind`.
+# This scan re-reads the tokens emitted since a fact's move, so under
+# `-d:arkhamStress` a write whose site forgot its bump fails here instead.
+
+const gpWriterTags: set[TagEnum] = {MovTagId..SubTagId, Add3TagId..GloadTagId,
+  AndTagId..NotTagId, PopTagId, AdrTagId..LdrTagId, CselltTagId,
+  Adds3TagId..Sbcs3TagId, AdcTagId, MovzxTagId..MovsxTagId, ImulTagId..ImulleaTagId,
+  SmulhTagId..MsubwTagId, Cvttsd2siTagId..Cvttss2siTagId, ShlTagId..ShrTagId,
+  SarTagId..Rorw3TagId, BsfTagId..BsrTagId, SeteTagId..CmovpoTagId,
+  CseleqTagId..CselleTagId, CselgtTagId..CselhsTagId, LdaxrTagId, LdrexTagId,
+  BswapTagId..PopcntTagId, SbbTagId}
+  ## First operand slot written: a mention of either fact symbol there is a write.
+
+const subtreeWriterTags: set[TagEnum] = {LockTagId..Cmpxchg8bTagId}
+  ## Write through their whole subtree: any mention of either symbol inside is a write.
+
+const repmovTags: set[TagEnum] = {RepmovsbTagId..RepmovsqTagId}
+  ## Implicit `(rcx, rsi, rdi)` writes no operand names; arkham emits none today.
+
+func subtreeMentions(c: Cursor; a, b: SymId): bool =
+  ## Does the subtree at `c` mention symbol `a` or `b` (a use or a def)?
+  var n = c
+  while n.hasMore:
+    if n.kind in {Symbol, SymbolDef} and (symId(n) == a or symId(n) == b): return true
+    inc n
+    if n.kind == ParRi: return false
+  false
+
+proc copyWindowWritten*(g: var CodeGen; f: CopyFact): bool =
+  ## Did anything emitted since the fact's move write either register?
+  ## Linear token walk (containers included, so nested writers are seen);
+  ## control flow alone does not dirty a fact.
+  var c = readonlyCursorAt(g.ab.outBuf(), f.stamp)
+  while c.hasMore:
+    if c.kind == TagLit:
+      let t = c.tag
+      if t in repmovTags: return true
+      if t in subtreeWriterTags:
+        if subtreeMentions(c, f.dstSym, f.srcSym): return true
+      elif t in gpWriterTags:
+        var b = sub(c)
+        if b.hasMore and subtreeMentions(b, f.dstSym, f.srcSym): return true
+    inc c
 
 proc forwardOf*(g: CodeGen; home: Location): Location =
   ## Where the value of a memory home ACTUALLY is right now: a register that

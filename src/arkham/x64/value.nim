@@ -178,6 +178,7 @@ proc prematLoad(g: var CodeGen; c: Cursor; dest: Reg) =
   if isTemp and g.rb.boundName(dest) != bound: g.bindTemp(dest, typ)
 
 proc scalarMemMov(g: var CodeGen; loc: Location; reg: Reg; load: bool) =
+  if load: g.rb.bumpGen(reg)
   ## The one GPR scalar memory move over every lvalue kind, both directions:
   ## `load` → `reg ← <loc>`; else `<loc> ← reg`. Load and store are mirror images
   ## — the value register and the memory operand swap order in the `(mov …)` — apart
@@ -459,6 +460,20 @@ proc place*(g: var CodeGen; src: Location; dest: Reg) =
   ## half that is not optional.
   let s = g.forwardOf(src)
   if s.kind == InReg and s.r == dest: (g.killMirror(dest); return)  # already there
+  block:
+    let f = g.rb.copyFactFor(dest)
+    if s.kind == InReg and f.src == s.r and
+       f.genDst == g.rb.genOf(dest) and f.genSrc == g.rb.genOf(s.r) and
+       g.rb.boundName(dest) == f.dstSym and
+       g.rb.boundName(s.r) == f.srcSym and
+       not bindTypeDiffers(g.prog, g.bindTypeOf(s.r), g.bindTypeOf(dest)):
+      # `dest` still holds exactly this value: the move is a no-op.
+      when defined(arkhamStress):
+        # Stress only: a missed bump site shows up in the window scan.
+        assert not g.copyWindowWritten(f),
+          "arkham: copy fact generation-valid but its window shows a write"
+      g.killMirror(dest)
+      return
   g.killMirror(dest)
   case s.kind
   of InReg: (if s.r != dest: g.movReg(dest, s.r))
@@ -854,6 +869,7 @@ proc emitValueImpl(g: var CodeGen; c: Cursor; dest: var Location) =
       let si = g.lookupSym(c.symId)
       if si.cat == scProc:                        # a proc as a value → its code pointer
         if dest.isTemp and not g.rb.isBoundTemp(dest.r): g.bindTemp(dest.r, dest.typ)
+        g.rb.bumpGen(dest.r)
         g.ab.tree LeaX64: (g.emReg dest.r; g.ab.sym si.asmName)
       else:                                       # a module-level global / tvar: load it
         var cc = c
@@ -866,6 +882,7 @@ proc emitValueImpl(g: var CodeGen; c: Cursor; dest: var Location) =
       g.produceIntoMem(c, dest); return
     let nm = g.strLitBlob(strVal(c))
     if dest.isTemp and not g.rb.isBoundTemp(dest.r): g.bindTemp(dest.r, dest.typ)
+    g.rb.bumpGen(dest.r)
     g.ab.tree LeaX64: (g.emReg dest.r; g.ab.sym nm)
   of TagLit:
     case c.exprKind
@@ -912,6 +929,7 @@ proc emitValueImpl(g: var CodeGen; c: Cursor; dest: var Location) =
           g.bindTemp(dest.r, dest.typ)
         if iv.kind == InReg and iv.r != dest.r: g.movReg(dest.r, iv.r)
         elif iv.kind != InReg: g.place(iv, dest.r)
+        g.rb.bumpGen(dest.r)
         if c.exprKind == NegC:
           g.ab.tree NegX64: g.emReg dest.r
         else:
@@ -2655,6 +2673,7 @@ proc emitBin*(g: var CodeGen; c: Cursor; dest: var Location) =
     let rdSeal = not g.plan.isSealed(rD) and not g.rb.isBoundTemp(rD)
     if rdSeal: g.plan.seal {rD}                          # the fold's staging picks stay off rD
     if op == SubX64:
+      g.rb.bumpGen(rD)
       g.ab.tree NegX64: g.emReg rD                       # rD := -rhs
     g.foldInto(foldOp, rD, lLoc, lhsC, acc.typ)            # rD := rD <foldOp> lhs
     if lDeferred: g.freeLvalTemps(lhsC)                  # embedded picks die with the fold
@@ -2813,6 +2832,7 @@ proc emitBin*(g: var CodeGen; c: Cursor; dest: var Location) =
   if aliasRhs:
     g.foldInto(op, rD, lLoc, lhsC, res.typ)                # dest := rhs op lhs
     if op == SubX64:
+      g.rb.bumpGen(rD)
       g.ab.tree NegX64: g.emReg rD                       # dest := lhs - rhs
   else:
     # `rD` may be a NAMED destination whose type is not ours to change (the retype
@@ -3594,6 +3614,7 @@ proc emitLvalAddr*(g: var CodeGen; lv: Cursor; aslot: AsmSlot; dest: var Locatio
   ## The address of the lvalue `lv` into the register `dest` (an `InReg`: a temp,
   ## or an argument register); `aslot` types it. `emitAddr`'s general case.
   let res = dest
+  if res.kind == InReg: g.rb.bumpGen(res.r)
   # Call-arg dest-threading puts `&stackAgg` in rdi/rsi/… while a dead scalar
   # local is still bound there (`AllRegs` homes). `doBind` is false (the dest
   # is the ABI register, not a temp), so the lea would keep that name's type.

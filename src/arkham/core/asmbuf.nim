@@ -66,6 +66,16 @@ proc initAsmBuf*(renderReg: proc (r: Reg): string {.nimcall.}; pool: Pool): AsmB
                              sharedTags = createAsmTagPool()),
          ids: initTable[string, TagId](), renderReg: renderReg)
 
+func tokenLen*(a: AsmBuf): int {.inline.} =
+  ## Tokens emitted so far: a fresh-output position a later scan can start
+  ## from (the copy-fact window check in `mirrors.nim`).
+  a.buf.len
+
+func outBuf*(a: AsmBuf): lent TokenBuf {.inline.} =
+  ## The output buffer itself, for a read-back scan over already-emitted
+  ## tokens (`mirrors.nim`'s copy-fact window check).
+  a.buf
+
 proc openS(a: var AsmBuf; spelling: string) {.inline.} =
   a.buf.openTag a.ids.mgetOrPut(spelling, a.buf.tags.registerTag(spelling))
 

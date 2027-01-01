@@ -54,6 +54,21 @@ type
     slot*: AsmSlot     ## the width+class it was mirrored at (`MirrorValue`)
     kind*: MirrorKind
 
+  CopyFact* = object
+    ## A register-to-register copy observation: register `dst` was just given
+    ## `src`'s value by a move, under the bindings `dstSym`/`srcSym` at the
+    ## time, and nothing has been emitted since token `stamp` that writes
+    ## either register (checked at consumption, `mirrors.nim`). Register
+    ## copies are not store forwarding — no memory home is involved, the
+    ## binding names do not change, and the fact owns no `(kill …)`: it only
+    ## lets a later `place` of the same value into `dst` skip its move.
+    src*: Reg
+    dstSym*: SymId
+    srcSym*: SymId
+    genDst*: int                ## `gen[dst]` just after the move
+    genSrc*: int                ## `gen[src]` just after the move
+    stamp*: int                 ## output token position after the move (verifier window)
+
   RegMapping* = object
     ## THE store-forwarding table: "the value of `x` is still in a register,
     ## even though `x`'s home is a stack slot".
@@ -112,6 +127,10 @@ type
     sealedF: set[FReg]                ## SIMD arg regs pinned to an in-flight value (a
                                       ## float arg being marshalled, a held staging reg);
                                       ## the float analogue of `liveAccums`/`plan.sealed`
+    copyFact: Table[Reg, CopyFact]    ## dst reg -> the copy it still holds
+    gen: array[Reg, int]              ## write generations, bumped by in-place
+                                      ## accumulation writes; a copy fact is
+                                      ## live only while both still match.
     m: RegMapping                     ## store-forwarding mirrors (see `RegMapping`).
                                       ## Every transition below drops the entries its
                                       ## register invalidates — that coupling is the
@@ -119,6 +138,20 @@ type
 
 # ── the mirror map ──────────────────────────────────────────────────────────
 # Kept ahead of the transitions so each of them can drop what it invalidates.
+
+proc bumpGen*(rb: var RegBind; r: Reg) {.inline.} =
+  ## `r` is being written in place: copy facts naming it are stale on that side.
+  inc rb.gen[r]
+
+func genOf*(rb: RegBind; r: Reg): int {.inline.} = rb.gen[r]
+
+proc noteCopy*(rb: var RegBind; dst: Reg; f: CopyFact) =
+  ## Record that `dst` now holds `f.src`'s value (the caller emitted the move).
+  rb.copyFact[dst] = f
+
+func copyFactFor*(rb: RegBind; dst: Reg): CopyFact =
+  ## The copy fact live on `dst`, or the default (`src == NoReg`) when none.
+  result = rb.copyFact.getOrDefault(dst)
 
 proc dropMirror*(rb: var RegBind; r: Reg): SymId {.discardable.} =
   ## `r` is being written / rebound / handed out: whatever it mirrored is gone,
@@ -194,6 +227,7 @@ proc takeMirrors*(rb: var RegBind): tuple[gprs, fprs: seq[SymId]] =
   rb.m.ofAddr.clear()
   rb.m.fmirror.clear()
   rb.m.fofVal.clear()
+  rb.copyFact.clear()
 
 proc clearMirrors(rb: var RegBind) =
   ## `takeMirrors` for the per-proc reset, where there is no buffer left to emit
@@ -203,6 +237,7 @@ proc clearMirrors(rb: var RegBind) =
   rb.m.ofAddr.clear()
   rb.m.fmirror.clear()
   rb.m.fofVal.clear()
+  rb.copyFact.clear()
 
 proc mirrorValue*(rb: var RegBind; r: Reg; name: SymId; slot: AsmSlot) =
   ## `r` still carries the value just stored into `name`'s stack home. The caller
@@ -475,4 +510,5 @@ proc resetProc*(rb: var RegBind) =
   rb.ftmpBindCount = 0
   rb.liveAccums = {}
   rb.sealedF = {}
+  rb.gen = default(array[Reg, int])
   rb.clearMirrors()

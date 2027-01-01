@@ -262,7 +262,9 @@ proc genAtomicXadd(g: var CodeGen; dst, pReg, work: Reg; val: Location;
   ## available (the sequence writes only `work` and `dst`).
   g.seedWork(work, val)
   if sub:
+    g.rb.bumpGen(work)
     g.ab.tree NegX64: g.emReg work            # work ← -delta
+  g.rb.bumpGen(work)
   g.ab.tree LockX64:
     g.ab.tree XaddX64:
       g.emMemAt(pReg, pointee)
@@ -321,9 +323,11 @@ proc emitAtomicInstr*(g: var CodeGen; c: Cursor; op: IntrinsicOp;
       # the store sequentially consistent; a plain `mov` would need a trailing
       # `mfence` to match, for the same cost.
       g.seedWork(R11, val)
+      g.rb.bumpGen(R11)
       g.ab.tree XchgX64: (g.emMemAt(p, pointee); g.emReg R11)
     of AtomicExchangeOp:
       g.seedWork(R11, val)
+      g.rb.bumpGen(R11)
       g.ab.tree XchgX64: (g.emMemAt(p, pointee); g.emReg R11)   # r11 ↔ [p]; r11 ← old
       g.movReg(res.r, R11)
     of AtomicFetchAddOp:
