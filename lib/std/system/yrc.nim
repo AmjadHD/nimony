@@ -30,9 +30,9 @@ include "nimrtshim"
 # ---------------- atomics under Nim's names ----------------
 
 template atomicFetchAdd(p: ptr int; val: int; mem: AtomMemModel): int =
-  atomicAddFetch(p, val, mem) -% val
+  atomicFetchAddN(p, val, mem)
 template atomicFetchSub(p: ptr int; val: int; mem: AtomMemModel): int =
-  atomicSubFetch(p, val, mem) +% val
+  atomicFetchSubN(p, val, mem)
 func atomicFetchOr(p: ptr int; val: int; mem: AtomMemModel): int {.sync,
   intrinsic: "AtomicFetchOr".}
 proc atomicInc(memLoc: var int; x: int = 1): int {.inline.} =

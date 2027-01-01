@@ -42,6 +42,11 @@ func atomicAddFetch*[T](p: ptr T, val: T, mem: AtomMemModel): T {.sync,
   intrinsic: "AtomicAddFetch".}
 func atomicSubFetch*[T](p: ptr T, val: T, mem: AtomMemModel): T {.sync,
   intrinsic: "AtomicSubFetch".}
+func atomicFetchAddN*[T](p: ptr T, val: T, mem: AtomMemModel): T {.sync,
+  intrinsic: "AtomicFetchAdd".}
+  ## The old value, directly from the RMW — no recompute from the new one.
+func atomicFetchSubN*[T](p: ptr T, val: T, mem: AtomMemModel): T {.sync,
+  intrinsic: "AtomicFetchSub".}
 func atomicLoadN*[T](p: ptr T, mem: AtomMemModel): T {.sync,
   intrinsic: "AtomicLoad".}
 func atomicStoreN*[T](p: ptr T, val: T, mem: AtomMemModel) {.sync,
