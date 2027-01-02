@@ -356,8 +356,19 @@ proc parseOperandRv*(n: var Cursor; ctx: var GenContext): OperandRv =
               rv.emitLi(ctx.buf.data, RvScratch, cast[uint32](baseOffset))
               rv.emitAdd(ctx.buf.data, addrReg, addrReg, RvScratch)
             else:
-              error("at: a " & $baseOffset & "-byte displacement on an indexed " &
-                    "access needs a second scratch; use the 3-operand form", n)
+              # The scaled address already sits in RvScratch, so no second
+              # scratch is free to materialize the displacement into. Fold
+              # it in as a chain of imm12 adds instead: a few extra words on
+              # accesses whose folded field offset overflows imm12, where
+              # the alternative (the 3-operand form) is arkham's to choose.
+              var off = int64(baseOffset)
+              while off > 2047:
+                rv.emitAddi(ctx.buf.data, addrReg, addrReg, 2047)
+                off -= 2047
+              while off < -2048:
+                rv.emitAddi(ctx.buf.data, addrReg, addrReg, -2048)
+                off += 2048
+              rv.emitAddi(ctx.buf.data, addrReg, addrReg, int32(off))
           result.kind = okMem
           result.mem = MemoryOperandRv(base: addrReg, offset: 0)
           result.typ = Type(kind: TypeKind.PtrT, base: elemType)
